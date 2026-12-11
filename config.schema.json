@@ -1,0 +1,306 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "MMM-RainRadarDWD Configuration",
+  "description": "Configuration schema for the MagicMirror² MMM-RainRadarDWD module.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "lat": {
+      "type": "number",
+      "title": "Latitude",
+      "description": "Latitude of your location (DWD coverage: Germany and bordering regions).",
+      "minimum": -90,
+      "maximum": 90,
+      "default": 53.5511
+    },
+    "lon": {
+      "type": "number",
+      "title": "Longitude",
+      "description": "Longitude of your location (DWD coverage: Germany and bordering regions).",
+      "minimum": -180,
+      "maximum": 180,
+      "default": 9.9937
+    },
+    "zoomLevel": {
+      "type": "number",
+      "title": "Map Zoom Level",
+      "description": "Initial OpenLayers zoom level (9-10 recommended for regional view).",
+      "minimum": 1,
+      "maximum": 19,
+      "default": 9
+    },
+    "updateInterval": {
+      "type": "integer",
+      "title": "Update Interval (ms)",
+      "description": "How often to poll the Bright Sky radar API in milliseconds (minimum 60000 ms).",
+      "minimum": 60000,
+      "default": 600000
+    },
+    "showIfRainWithin": {
+      "type": "integer",
+      "title": "Show If Rain Within (min)",
+      "description": "Minutes ahead to check for expected precipitation when alwaysVisible is false.",
+      "minimum": 5,
+      "maximum": 120,
+      "default": 120
+    },
+    "rainSearchRadius": {
+      "type": "number",
+      "title": "Rain Search Radius (km)",
+      "description": "Area scan radius in km around your location (0 checks the exact 1x1 km DWD radar cell; max 50 km).",
+      "minimum": 0,
+      "maximum": 50,
+      "default": 0
+    },
+    "minPrecipitation": {
+      "type": "number",
+      "title": "Minimum Precipitation (mm/h)",
+      "description": "Minimum precipitation rate in mm/h required to trigger the radar (0 triggers on any detection).",
+      "minimum": 0,
+      "default": 0.1
+    },
+    "alwaysVisible": {
+      "type": "boolean",
+      "title": "Always Visible",
+      "description": "If true, the radar map is always shown. If false, it only appears when precipitation is detected.",
+      "default": false
+    },
+    "timePast": {
+      "type": "integer",
+      "title": "Past Timeframe (min)",
+      "description": "How many minutes into the past the radar animation shows (max 120).",
+      "minimum": 0,
+      "maximum": 120,
+      "default": 60
+    },
+    "timeFuture": {
+      "type": "integer",
+      "title": "Future Timeframe (min)",
+      "description": "How many minutes into the future the radar nowcast animation shows (max 120).",
+      "minimum": 0,
+      "maximum": 120,
+      "default": 120
+    },
+    "frameStep": {
+      "type": "integer",
+      "title": "Frame Step (min)",
+      "description": "Minute increments between radar frames (minimum 5; recommended 5 or 10).",
+      "minimum": 5,
+      "maximum": 60,
+      "default": 10
+    },
+    "animationSpeed": {
+      "type": "integer",
+      "title": "Animation Speed (ms)",
+      "description": "Milliseconds per radar animation frame (2000 recommended for smooth CSS cross-fade).",
+      "minimum": 200,
+      "default": 2000
+    },
+    "loopEndDelay": {
+      "type": "integer",
+      "title": "Loop End Delay (ms)",
+      "description": "Extra pause in milliseconds on the last forecast frame before restarting the loop (0 disables pause).",
+      "minimum": 0,
+      "default": 1500
+    },
+    "width": {
+      "type": "string",
+      "title": "Width",
+      "description": "CSS width of the module container (e.g. '350px').",
+      "default": "350px"
+    },
+    "height": {
+      "type": "string",
+      "title": "Height",
+      "description": "CSS height of the module container (e.g. '350px').",
+      "default": "350px"
+    },
+    "border": {
+      "type": "string",
+      "title": "Border",
+      "description": "CSS border property for the module container (e.g. 'none' or '2px solid #fff').",
+      "default": "none"
+    },
+    "markerSymbol": {
+      "type": "string",
+      "title": "Marker Symbol",
+      "description": "FontAwesome icon class name for the center location marker.",
+      "default": "fa-home"
+    },
+    "markerColor": {
+      "type": "string",
+      "title": "Marker Color",
+      "description": "CSS color of the center location marker.",
+      "default": "#ff0000"
+    },
+    "cloudBlur": {
+      "type": "number",
+      "title": "Cloud Blur (px)",
+      "description": "CSS blur radius in pixels applied to the radar layer (0 shows the raw grid; higher values create softer clouds).",
+      "minimum": 0,
+      "default": 12
+    },
+    "mapOpacity": {
+      "type": "number",
+      "title": "Base Map Opacity",
+      "description": "Opacity (0.0 to 1.0) of the dark base map layer for two-way mirror tuning.",
+      "minimum": 0,
+      "maximum": 1,
+      "default": 0.4
+    },
+    "radarOpacity": {
+      "type": "number",
+      "title": "Radar Layer Opacity",
+      "description": "Opacity (0.0 to 1.0) of the DWD radar cloud overlay for two-way mirror tuning.",
+      "minimum": 0,
+      "maximum": 1,
+      "default": 0.7
+    },
+    "mapTileUrl": {
+      "type": "string",
+      "title": "Map Tile URL",
+      "description": "Custom XYZ tile server URL template containing {z}, {x}, and {y} placeholders.",
+      "default": "https://tile.openstreetmap.de/{z}/{x}/{y}.png"
+    },
+    "showLegend": {
+      "type": "boolean",
+      "title": "Show Legend",
+      "description": "Display the precipitation intensity color scale legend.",
+      "default": true
+    },
+    "legendPosition": {
+      "type": "string",
+      "title": "Legend Position",
+      "description": "Placement of the color scale legend inside the map container.",
+      "enum": ["top", "bottom", "left", "right"],
+      "default": "bottom"
+    },
+    "showCountdown": {
+      "type": "boolean",
+      "title": "Show Countdown",
+      "description": "Show the precipitation start and duration countdown below the frame timestamp.",
+      "default": true
+    },
+    "showRainChart": {
+      "type": "boolean",
+      "title": "Show Rain Intensity Chart",
+      "description": "Display the 2-hour mini precipitation intensity sparkline bar chart at the bottom.",
+      "default": true
+    },
+    "showTimeline": {
+      "type": "boolean",
+      "title": "Show Timeline Bar",
+      "description": "Display the subtle animation progress bar with a NOW marker along the bottom edge.",
+      "default": true
+    },
+    "textPast": {
+      "type": "string",
+      "title": "Past Label",
+      "description": "Label used for past radar frames.",
+      "default": "PAST"
+    },
+    "textNow": {
+      "type": "string",
+      "title": "Now Label",
+      "description": "Label used for the current time frame.",
+      "default": "NOW"
+    },
+    "textForecast": {
+      "type": "string",
+      "title": "Forecast Label",
+      "description": "Label used for future forecast frames.",
+      "default": "FORECAST"
+    },
+    "textRainExpected": {
+      "type": "string",
+      "title": "Rain Expected Label",
+      "description": "Fallback label appended when showCountdown is false and rain is detected.",
+      "default": " - Rain expected:"
+    },
+    "textSnowExpected": {
+      "type": "string",
+      "title": "Snow Expected Label",
+      "description": "Fallback label appended when showCountdown is false and snow is detected.",
+      "default": " - Snow expected:"
+    },
+    "textSleetExpected": {
+      "type": "string",
+      "title": "Sleet Expected Label",
+      "description": "Fallback label appended when showCountdown is false and sleet is detected.",
+      "default": " - Sleet expected:"
+    },
+    "textHailExpected": {
+      "type": "string",
+      "title": "Hail Expected Label",
+      "description": "Fallback label appended when showCountdown is false and hail is detected.",
+      "default": " - Hail expected:"
+    },
+    "textPrecipRain": {
+      "type": "string",
+      "title": "Countdown Rain Noun",
+      "description": "Noun used in the countdown banner when rain is detected.",
+      "default": "Rain"
+    },
+    "textPrecipSnow": {
+      "type": "string",
+      "title": "Countdown Snow Noun",
+      "description": "Noun used in the countdown banner when snow is detected.",
+      "default": "Snow"
+    },
+    "textPrecipSleet": {
+      "type": "string",
+      "title": "Countdown Sleet Noun",
+      "description": "Noun used in the countdown banner when sleet is detected.",
+      "default": "Sleet"
+    },
+    "textPrecipHail": {
+      "type": "string",
+      "title": "Countdown Hail Noun",
+      "description": "Noun used in the countdown banner when hail is detected.",
+      "default": "Hail"
+    },
+    "textIn": {
+      "type": "string",
+      "title": "Countdown Preposition ('in')",
+      "description": "Word used before the start time in the countdown banner (e.g. 'Rain in ~15 Min').",
+      "default": "in"
+    },
+    "textMin": {
+      "type": "string",
+      "title": "Minutes Unit Label",
+      "description": "Unit label for minutes in the timestamp and countdown banner.",
+      "default": "Min"
+    },
+    "textNowShort": {
+      "type": "string",
+      "title": "Ongoing Precipitation Word ('now')",
+      "description": "Word used in the countdown banner when precipitation is already ongoing.",
+      "default": "now"
+    },
+    "textLoading": {
+      "type": "string",
+      "title": "Loading Text",
+      "description": "Initial text shown while loading DWD radar frames.",
+      "default": "Loading data..."
+    },
+    "textLight": {
+      "type": "string",
+      "title": "Legend Light Label",
+      "description": "Label for light precipitation on the color scale legend.",
+      "default": "Light"
+    },
+    "textHeavy": {
+      "type": "string",
+      "title": "Legend Heavy Label",
+      "description": "Label for heavy precipitation on the color scale legend.",
+      "default": "Heavy"
+    },
+    "logLevel": {
+      "type": "string",
+      "title": "Log Level",
+      "description": "Console/PM2 log verbosity.",
+      "enum": ["NONE", "ERROR", "INFO", "DEBUG"],
+      "default": "ERROR"
+    }
+  }
+}

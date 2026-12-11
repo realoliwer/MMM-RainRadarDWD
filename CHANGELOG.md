@@ -11,6 +11,7 @@ All notable changes to this project will be documented in this file.
 - Added configurable minimum precipitation threshold `minPrecipitation` (in `mm/h`, default `0.1`) to filter out negligible drizzle.
 - Added configurable pause at the end of each animation loop (`loopEndDelay`, default `1500` ms) and a subtle timeline progress bar with a `NOW` marker (`showTimeline`).
 - Added mirror fine-tuning options `mapOpacity` (default `0.4`), `radarOpacity` (default `0.7`), and `mapTileUrl`.
+- Added `config.schema.json` for MagicMirror² configuration validation and editor/GUI support.
 
 ### Upgrade Notes (No Breaking Changes)
 - Existing configurations continue to work without changes; no config options were removed or renamed.
