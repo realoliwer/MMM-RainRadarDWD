@@ -3,6 +3,25 @@
 All notable changes to this project will be documented in this file.
 
 
+## [1.0.2] - 2026-12-11
+### Changed
+- Refactored `MMM-RainRadarDWD.js` and `node_helper.js` into smaller helper methods with safer DOM construction (`textContent` instead of `innerHTML`) and moved inline styles into `MMM-RainRadarDWD.css`.
+- Improved Bright Sky weather polling with `Promise.allSettled`, request timeouts (`AbortSignal.timeout`), and earliest-event selection across `rainSearchRadius` scan points.
+- Added `rainSearchRadius` to module `defaults`, enforced proper ESLint `sourceType` per file, and updated `README.md`.
+
+### Fixed
+- Fixed Bright Sky API queries by passing both `date` (including the 60-minute backward buffer) and `last_date` so ongoing hours and midnight crossovers are reliably included.
+- Fixed radar animation staying frozen after `suspend()` / `resume()` when the DWD base timestamp had not yet advanced.
+- Fixed memory and timer leaks (`ResizeObserver` disconnect, OpenLayers layer/source/map disposal on hide, `domCheckTimer` cleanup, and `node_helper.js` `stop()` lifecycle).
+- Fixed `logLevel: "NONE"` being ignored due to falsy `0` fallback, and avoided overlapping radar frames when updating layers.
+- Fixed `alwaysVisible: true` showing a precipitation-expected label even when no precipitation is forecast.
+- Fixed invalid `"type": "common.js"` and encoding issue in `package.json`.
+
+### Chores
+- Updated `globals` in devDependencies to `17.15.0`
+- Updated `eslint` in devDependencies to `10.16.0`
+- Fixed critical transitive devDependency vulnerability in `cross-spawn` via `npm audit fix`
+
 ## [1.0.1] - 2026-08-29
 ### Changed
 - Switch from Carto to OSM FOSSGIS e.V. as map provider (Carto requires API Key now)

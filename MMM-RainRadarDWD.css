@@ -6,6 +6,13 @@
     box-sizing: border-box;
 }
 
+/* Map canvas container */
+#rainradar-map {
+    width: 100%;
+    height: 100%;
+    background-color: #111;
+}
+
 /* Time display overlay */
 #rainradar-time {
     position: absolute;
@@ -20,7 +27,27 @@
     font-family: Arial, sans-serif;
 }
 
-/* * The DWD radar provides raw, pixelated grid images. 
+.rainradar-tag {
+    font-weight: bold;
+    margin-right: 5px;
+}
+
+/* OpenStreetMap attribution overlay */
+.rainradar-attribution {
+    position: absolute;
+    bottom: 2px;
+    right: 5px;
+    font-size: 9px;
+    color: #666;
+    z-index: 10;
+}
+
+.rainradar-attribution a {
+    color: #666;
+    text-decoration: none;
+}
+
+/* The DWD radar provides raw, pixelated grid images.
  * We apply a dynamic blur and saturation filter via CSS to blend the pixels together, creating a much more realistic, organic cloud-like appearance.
  */
 .radar-cloud-layer {

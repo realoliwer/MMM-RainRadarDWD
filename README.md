@@ -1,7 +1,7 @@
 # MMM-RainRadarDWD
 This module has been developed mostly by vibe coding with an AI as I am not a real developer. If you want to take over the module and maintaine the code, please feel free to contact me. I just wanted to get a solution for myself and happy to share the result for now =)
 
-A smart Rain & Snow Radar module for [MagicMirror²]([https://github.com/MagicMirrorOrg/MagicMirror]) using data from GERMAN weather service (DWD). Hence it is only working for areas in Germany!
+A smart Rain & Snow Radar module for [MagicMirror²](https://github.com/MagicMirrorOrg/MagicMirror) using data from GERMAN weather service (DWD). Hence it is only working for areas in Germany!
 
 It displays animated radar data (past and forecast) from the official **Deutscher Wetterdienst (DWD)** on an OpenLayers map. 
 
@@ -11,6 +11,7 @@ To keep your mirror clean, the module acts smartly: It stays completely hidden d
 * **Smart Visibility:** Only shows up when precipitation is coming.
 * **Precipitation Detection:** Automatically detects and displays whether to expect rain, snow, sleet, or hail.
 * **Official Data:** Uses DWD WMS `dwd:Niederschlagsradar` for up to 2 hours of past measurements and 2 hours of future forecasting (Nowcast).
+* **Resource Friendly:** Automatically pauses animations and background updates when hidden or suspended (e.g., in page carousels), and cleans up map resources when not needed.
 
   
 ![Demo](rainradar.gif)
@@ -71,6 +72,7 @@ Configuration with all parameters and short explanation (see also table below)
         // --- Visibility & Logic ---
         alwaysVisible: false,          // TRUE: map is always there. FALSE: pops up only if rain/snow is coming.
         showIfRainWithin: 120,         // Timeframe (minutes) to check for upcoming precipitation.
+        rainSearchRadius: 0,           // Cross-scan radius in km (0 = exact location only).
         
         // --- Time Frames (DWD Limits: max 120 past, max 120 future) ---
         timePast: 60,                  // How many minutes into the past to animate?
@@ -82,7 +84,7 @@ Configuration with all parameters and short explanation (see also table below)
         height: "350px",               // Module height
         border: "none",                // e.g., "2px solid #ffffff"
         zoomLevel: 9,                  // Map Zoom (9-10 recommended for region view)
-        cloudBlur: 12,                  // Softens radar pixels (0 = sharp grid, 2-5 = realistic clouds)
+        cloudBlur: 12,                 // Softens radar pixels (0 = sharp grid, higher = softer clouds)
         markerSymbol: "fa-home",       // FontAwesome icon for your location
         markerColor: "#ff0000",        // Color of the center marker
         
@@ -105,12 +107,10 @@ Configuration with all parameters and short explanation (see also table below)
         // --- System ---
         animationSpeed: 2000,          // Duration of one frame in ms (2000ms recommended for smooth fade)
         updateInterval: 600000,        // Check weather API every 10 minutes
-        logLevel: "INFO"               // "NONE", "ERROR", "INFO", "DEBUG"
+        logLevel: "ERROR"              // "NONE", "ERROR", "INFO", "DEBUG"
     }
 },
 ```
-
-## Configuration Options Explained
 
 ## Configuration Options
 
@@ -118,18 +118,19 @@ Configuration with all parameters and short explanation (see also table below)
 |---|---|---|---|
 | `lat` | Number | `53.5511` | Latitude of your location. |
 | `lon` | Number | `9.9937` | Longitude of your location. |
-| `alwaysVisible` | Boolean | `false` | If `true`, the map is always shown. If `false`, it acts smartly and only shows up when precipitation is detected. |
-| `showIfRainWithin`| Number | `120` | If `alwaysVisible` is `false`, the module will check if precipitation is expected within this amount of minutes. |
-| `rainSearchRadius`| Number | `0` | Radius in km. Performs a cross-scan (Center, North, South, East, West) to detect precipitation passing slightly off-center. `0` checks exact location only. 1-5 will check for corresponding km in each direction  |
+| `alwaysVisible` | Boolean | `false` | If `true`, the map is always shown (without a precipitation-expected label if no precipitation is detected). If `false`, it acts smartly and only shows up when precipitation is detected. |
+| `showIfRainWithin`| Number | `120` | If `alwaysVisible` is `false`, the module will check if precipitation is expected within this amount of minutes (including the currently running hour and across midnight). |
+| `rainSearchRadius`| Number | `0` | Radius in km. Performs a cross-scan (Center, North, South, East, West) and picks the earliest expected precipitation across all points, staying resilient if an individual point fails. `0` checks the exact location only. |
 | `timePast` | Number | `60` | How many minutes into the past the radar should show. Max: 120. |
 | `timeFuture` | Number | `120` | How many minutes into the future the forecast should show. Max: 120. |
 | `frameStep` | Number | `10` | The minute increments between frames. Default is 10. Minimum is 5. |
 | `animationSpeed`| Number | `2000` | Milliseconds per frame. `2000` is highly recommended to allow the CSS cross-fade animation to look smooth. |
+| `updateInterval`| Number | `600000` | How often (in milliseconds) to check the Bright Sky weather API for upcoming precipitation. Default is 10 minutes (`600000`). Minimum is 1 minute (`60000`). |
 | `width` | String | `"350px"` | Width of the module container. |
 | `height` | String | `"350px"` | Height of the module container. |
 | `border` | String | `"none"` | CSS border property (e.g., `"2px solid #fff"`). |
 | `zoomLevel` | Number | `9` | Initial map zoom. (9-10 recommended for regional view). |
-| `cloudBlur` | Number | `2` | CSS blur applied to the radar layer. `0` shows the raw grid. `2` to `5` creates realistic, soft clouds. |
+| `cloudBlur` | Number | `12` | CSS blur applied to the radar layer. `0` shows the raw grid. Higher values create softer clouds. |
 | `markerSymbol` | String | `"fa-home"` | FontAwesome icon name for the center location marker. |
 | `markerColor` | String | `"#ff0000"`| Color of the center location marker. |
 | `showLegend` | Boolean | `true` | Show the custom CSS color scale. |
