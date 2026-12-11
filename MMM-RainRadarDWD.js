@@ -1,3 +1,12 @@
+const LOG_LEVELS = { NONE: 0, ERROR: 1, INFO: 2, DEBUG: 3 };
+const DWD_WMS_URL = "https://maps.dwd.de/geoserver/dwd/wms";
+const DWD_RADAR_LAYER = "dwd:Niederschlagsradar";
+const RADAR_OPACITY = 0.7;
+const RADAR_REFRESH_MS = 2 * 60 * 1000;
+const DOM_CHECK_INTERVAL_MS = 50;
+const DOM_CHECK_MAX_RETRIES = 50;
+const PING_TIMEOUT_MS = 10000;
+
 Module.register("MMM-RainRadarDWD", {
     defaults: {
         lat: 53.5511,
@@ -5,23 +14,24 @@ Module.register("MMM-RainRadarDWD", {
         zoomLevel: 9,
         updateInterval: 10 * 60 * 1000,
         showIfRainWithin: 120,
+        rainSearchRadius: 0,
         alwaysVisible: false,
-        
+
         timePast: 60,
         timeFuture: 120,
         frameStep: 10,
-        animationSpeed: 2000, 
-        
+        animationSpeed: 2000,
+
         width: "350px",
         height: "350px",
         border: "none",
         markerSymbol: "fa-home",
         markerColor: "#ff0000",
-        cloudBlur: 12,         
-        
+        cloudBlur: 12,
+
         showLegend: true,
-        legendPosition: "bottom", 
-        
+        legendPosition: "bottom",
+
         textPast: "PAST",
         textNow: "NOW",
         textForecast: "FORECAST",
@@ -32,24 +42,23 @@ Module.register("MMM-RainRadarDWD", {
         textLoading: "Loading data...",
         textLight: "Light",
         textHeavy: "Heavy",
-        
+
         logLevel: "ERROR"
     },
 
-    getScripts: function() { 
-        // We load OpenLayers via CDN to keep the module Zero-Dependency for the user to avoid forcing users to run 'npm install'
-        return ["https://cdn.jsdelivr.net/npm/ol@v8.2.0/dist/ol.js"]; 
+    getScripts: function() {
+        // Load OpenLayers via CDN so users don't need to run 'npm install'.
+        return ["https://cdn.jsdelivr.net/npm/ol@v8.2.0/dist/ol.js"];
     },
-    
-    getStyles: function() { 
-        return ["MMM-RainRadarDWD.css", "font-awesome.css", "https://cdn.jsdelivr.net/npm/ol@v8.2.0/ol.css"]; 
+
+    getStyles: function() {
+        return ["MMM-RainRadarDWD.css", "font-awesome.css", "https://cdn.jsdelivr.net/npm/ol@v8.2.0/ol.css"];
     },
 
     log: function(level, message) {
-        // Custom logging function to filter output based on the configured logLevel.
-        const levels = { "NONE": 0, "ERROR": 1, "INFO": 2, "DEBUG": 3 };
-        const configLevel = levels[(this.config.logLevel || "INFO").toUpperCase()] || 2;
-        const msgLevel = levels[level] || 2;
+        const configuredKey = (this.config?.logLevel || "INFO").toUpperCase();
+        const configLevel = LOG_LEVELS[configuredKey] ?? LOG_LEVELS.INFO;
+        const msgLevel = LOG_LEVELS[level] ?? LOG_LEVELS.INFO;
 
         if (msgLevel <= configLevel) {
             const prefix = `[${this.name}] `;
@@ -62,316 +71,467 @@ Module.register("MMM-RainRadarDWD", {
     },
 
     start: function() {
-        this.log("INFO", "Module version 1.0.1 started.");
-        
         this.config = Object.assign({}, this.defaults, this.config);
-        
-        // Initialize state variables
+
         this.showRadar = false;
-        this.currentPrecipType = "rain";
+        this.isSuspended = false;
+        this.isUpdatingRadar = false;
+        this.currentPrecipType = null;
         this.map = null;
+        this.resizeObserver = null;
         this.radarLayers = [];
         this.animationTimer = null;
-        this.currentStep = 0;
+        this.domCheckTimer = null;
         this.radarUpdateInterval = null;
-        
-        // Trigger the node_helper to start the weather API polling
+        this.currentStep = 0;
+        this.lastBaseTime = null;
+
+        this.log("INFO", "Module version 1.0.2 started.");
         this.sendSocketNotification("CONFIG", this.config);
     },
 
     getDom: function() {
-        // Construct the main wrapper container for the module
         const wrapper = document.createElement("div");
         wrapper.id = "rainradar-wrapper";
-        
         wrapper.style.width = this.config.width;
         wrapper.style.height = this.config.height;
         wrapper.style.border = this.config.border;
-        
-        // Inject the blur radius directly into the CSS environment as a variable
-        wrapper.style.setProperty('--cloud-blur', this.config.cloudBlur + 'px');
+        wrapper.style.setProperty("--cloud-blur", `${this.config.cloudBlur}px`);
 
-        // Hide the DOM completely if the API has determined no precipitation is expected
         if (!this.showRadar) {
             wrapper.style.display = "none";
             return wrapper;
         }
 
-        // Dynamically build the legend based on configuration positioning
-        let legendHTML = "";
+        const mapEl = document.createElement("div");
+        mapEl.id = "rainradar-map";
+        wrapper.appendChild(mapEl);
+
+        const timeEl = document.createElement("div");
+        timeEl.id = "rainradar-time";
+        timeEl.textContent = this.config.textLoading;
+        wrapper.appendChild(timeEl);
+
         if (this.config.showLegend) {
-            const pos = this.config.legendPosition;
-            const legendClass = (pos === "top" || pos === "bottom") ? "legend-horizontal" : "legend-vertical";
-            const posClass = `legend-pos-${pos}`;
-            
-            legendHTML = `
-                <div id="rainradar-custom-legend" class="${legendClass} ${posClass}">
-                    <div class="legend-bar"></div>
-                    <div class="legend-labels">
-                        <span>${this.config.textLight}</span>
-                        <span>${this.config.textHeavy}</span>
-                    </div>
-                </div>
-            `;
+            wrapper.appendChild(this.buildLegendElement());
         }
 
-        // Assemble the final HTML structure
-        wrapper.innerHTML = `
-            <div id="rainradar-map" style="width:100%; height:100%; background-color: #111;"></div>
-            <div id="rainradar-time">${this.config.textLoading}</div>
-            ${legendHTML}
-            <div class="rainradar-marker" style="color:${this.config.markerColor}">
-                <i class="fas ${this.config.markerSymbol}"></i>
-            </div>
-            <div style="position: absolute; bottom: 2px; right: 5px; font-size: 9px; color: #666; z-index: 10;">© <a href="https://www.openstreetmap.org/copyright" style="color:#666; text-decoration:none;">OpenStreetMap</a> contributors</div>
-        `;
-        
+        const markerEl = document.createElement("div");
+        markerEl.className = "rainradar-marker";
+        markerEl.style.color = this.config.markerColor;
+        const iconEl = document.createElement("i");
+        iconEl.className = `fas ${this.config.markerSymbol}`;
+        markerEl.appendChild(iconEl);
+        wrapper.appendChild(markerEl);
+
+        const attributionEl = document.createElement("div");
+        attributionEl.className = "rainradar-attribution";
+        attributionEl.appendChild(document.createTextNode("© "));
+        const osmLink = document.createElement("a");
+        osmLink.href = "https://www.openstreetmap.org/copyright";
+        osmLink.textContent = "OpenStreetMap";
+        attributionEl.appendChild(osmLink);
+        attributionEl.appendChild(document.createTextNode(" contributors"));
+        wrapper.appendChild(attributionEl);
+
         return wrapper;
     },
 
+    buildLegendElement: function() {
+        const validPositions = ["top", "bottom", "left", "right"];
+        const pos = validPositions.includes(this.config.legendPosition) ? this.config.legendPosition : "bottom";
+        const orientationClass = (pos === "top" || pos === "bottom") ? "legend-horizontal" : "legend-vertical";
+
+        const legendEl = document.createElement("div");
+        legendEl.id = "rainradar-custom-legend";
+        legendEl.className = `${orientationClass} legend-pos-${pos}`;
+
+        const barEl = document.createElement("div");
+        barEl.className = "legend-bar";
+        legendEl.appendChild(barEl);
+
+        const labelsEl = document.createElement("div");
+        labelsEl.className = "legend-labels";
+
+        const lightLabel = document.createElement("span");
+        lightLabel.textContent = this.config.textLight;
+        labelsEl.appendChild(lightLabel);
+
+        const heavyLabel = document.createElement("span");
+        heavyLabel.textContent = this.config.textHeavy;
+        labelsEl.appendChild(heavyLabel);
+
+        legendEl.appendChild(labelsEl);
+        return legendEl;
+    },
+
     socketNotificationReceived: function(notification, payload) {
-        if (notification === "SHOW_RADAR") {
-            if (payload.show) {
-                const wasHidden = !this.showRadar;
-                this.showRadar = true;
-                this.currentPrecipType = payload.precipType || "rain";
-                
-                if (wasHidden) {
-                    // Update DOM immediately to inject the map container, then wait for the browser to render it before initializing OpenLayers, otherwise the map canvas breaks.
-                    this.updateDom(0);
-                    let retries = 0;
-                    let checkExist = setInterval(() => {
-                        if (document.getElementById("rainradar-map")) {
-                            clearInterval(checkExist);
-                            this.updateRadarData();
-                            this.startRadarUpdateInterval();      
-                        }
-                        if (++retries > 50) {
-                            clearInterval(checkExist);
-                        }
-                    }, 50);
-                } else {
-                    // Module is already visible, just update the data
-                    this.updateRadarData(); 
-                    this.startRadarUpdateInterval();
+        if (notification !== "SHOW_RADAR" || !payload) return;
+
+        if (payload.show) {
+            const wasHidden = !this.showRadar;
+            this.showRadar = true;
+            this.currentPrecipType = payload.precipType ?? null;
+
+            if (wasHidden) {
+                // Inject the map container before initializing OpenLayers so the canvas measures properly.
+                this.updateDom(0);
+                if (!this.isSuspended) {
+                    this.waitForMapContainer();
                 }
-            } else {
-                // Hide the radar and halt all active intervals to save CPU/Memory
-                this.showRadar = false;
-                this.updateDom(500);
-                if (this.animationTimer) clearInterval(this.animationTimer);
-                this.stopRadarUpdateInterval();
-                if (this.map) {
-                    this.map.setTarget(null);
-                    this.map = null;
-                    this.radarLayers = [];
-                    this.lastBaseTime = null;
-                }
+            } else if (!this.isSuspended) {
+                this.updateRadarData();
+                this.startRadarUpdateInterval();
             }
+        } else {
+            this.showRadar = false;
+            this.currentPrecipType = null;
+            this.clearDomCheckTimer();
+            this.stopAnimation();
+            this.stopRadarUpdateInterval();
+            this.destroyMap();
+            this.updateDom(500);
+        }
+    },
+
+    waitForMapContainer: function() {
+        this.clearDomCheckTimer();
+        let retries = 0;
+
+        this.domCheckTimer = setInterval(() => {
+            if (!this.showRadar || this.isSuspended) {
+                this.clearDomCheckTimer();
+                return;
+            }
+
+            if (document.getElementById("rainradar-map")) {
+                this.clearDomCheckTimer();
+                this.updateRadarData();
+                this.startRadarUpdateInterval();
+                return;
+            }
+
+            if (++retries > DOM_CHECK_MAX_RETRIES) {
+                this.clearDomCheckTimer();
+                this.log("ERROR", "Timed out waiting for #rainradar-map container in DOM.");
+            }
+        }, DOM_CHECK_INTERVAL_MS);
+    },
+
+    clearDomCheckTimer: function() {
+        if (this.domCheckTimer) {
+            clearInterval(this.domCheckTimer);
+            this.domCheckTimer = null;
         }
     },
 
     suspend: function() {
+        this.isSuspended = true;
         this.log("INFO", "Module suspended. Stopping radar updates and animation.");
-        if (this.animationTimer) clearInterval(this.animationTimer);
+        this.clearDomCheckTimer();
+        this.stopAnimation();
         this.stopRadarUpdateInterval();
     },
 
     resume: function() {
+        this.isSuspended = false;
         this.log("INFO", "Module resumed. Restarting radar updates and animation.");
-        if (this.showRadar) {
+        if (!this.showRadar) return;
+
+        if (!this.map && !document.getElementById("rainradar-map")) {
+            this.waitForMapContainer();
+        } else {
             this.updateRadarData();
             this.startRadarUpdateInterval();
         }
     },
 
     startRadarUpdateInterval: function() {
-        // Runs a background check every 2 minutes while the radar is visible. This decouples the radar rendering from the API polling, ensuring the "NOW" timestamp stays synchronized with reality.
+        // Background check every 2 minutes decouples radar frames from weather API polling.
         if (!this.radarUpdateInterval) {
             this.log("DEBUG", "Starting dynamic 2-minute background ping to check for new DWD images.");
             this.radarUpdateInterval = setInterval(() => {
                 this.updateRadarData();
-            }, 2 * 60 * 1000); 
+            }, RADAR_REFRESH_MS);
         }
     },
 
     stopRadarUpdateInterval: function() {
         if (this.radarUpdateInterval) {
-            this.log("DEBUG", "Stopping radar frame background update (module hidden).");
+            this.log("DEBUG", "Stopping radar frame background update (module hidden or suspended).");
             clearInterval(this.radarUpdateInterval);
             this.radarUpdateInterval = null;
         }
     },
 
-    updateRadarData: async function() {
-        if (typeof ol === "undefined") return;
+    stopAnimation: function() {
+        if (this.animationTimer) {
+            clearInterval(this.animationTimer);
+            this.animationTimer = null;
+        }
+    },
 
-        // Calculate the current 5-minute interval (e.g., 08:04 becomes 08:00)
-        let candidateTime = new Date();
-        candidateTime.setMilliseconds(0);
-        candidateTime.setSeconds(0);
-        candidateTime.setMinutes(Math.floor(candidateTime.getMinutes() / 5) * 5);
-        const timeStr = candidateTime.toISOString().split('.')[0] + "Z";    
-        
-        // PRE-FLIGHT PING: We request an ultra-tiny 2x2 pixel bounding box from the DWD server. As it takes a few minutes to process the latest radar data on DWD end-
-        // If we request the full map too early, we get a 404 error. This ping checks if the image is actually ready using virtually zero bandwidth (~100 bytes).
-        const testUrl = `https://maps.dwd.de/geoserver/dwd/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&FORMAT=image/png&TRANSPARENT=true&LAYERS=dwd:Niederschlagsradar&TIME=${timeStr}&WIDTH=2&HEIGHT=2&CRS=EPSG:3857&BBOX=1113194,6621293,1113200,6621300`;
+    destroyMap: function() {
+        if (this.resizeObserver) {
+            this.resizeObserver.disconnect();
+            this.resizeObserver = null;
+        }
 
-        let baseTime = candidateTime;
-        try {
-            const res = await fetch(testUrl);
-            const contentType = res.headers.get("content-type");
-            
-            // If the DWD server returns XML instead of an image, it means the frame is not computed yet. In that case, we fall back to the safe image from 5 minutes ago.
-            if (!res.ok || (contentType && contentType.includes("xml"))) {
-                this.log("DEBUG", `DWD image for ${timeStr} not ready yet. Using -5 min fallback.`);
-                baseTime = new Date(candidateTime.getTime() - 5 * 60000);
-            } else {
-                this.log("DEBUG", `DWD image for ${timeStr} is online! Setting to NOW.`);
+        for (const item of this.radarLayers) {
+            if (this.map) {
+                this.map.removeLayer(item.layer);
             }
-        } catch (error) {
-            this.log("DEBUG", `Ping failed: ${error.message}. Falling back -5 mins.`);
-            baseTime = new Date(candidateTime.getTime() - 5 * 60000);
+            const source = item.layer.getSource();
+            if (source) {
+                source.dispose();
+            }
+            item.layer.dispose();
+        }
+        this.radarLayers = [];
+
+        if (this.map) {
+            this.map.setTarget(null);
+            this.map.dispose();
+            this.map = null;
         }
 
-        // Prevent unnecessary OpenLayers processing if the DWD base time hasn't advanced yet.
-        if (this.lastBaseTime && this.lastBaseTime.getTime() === baseTime.getTime() && this.map) {
-            this.log("DEBUG", "Base time hasn't changed. Skipping OpenLayers update to save CPU.");
-            return;
-        }
+        this.lastBaseTime = null;
+        this.currentStep = 0;
+    },
 
-        this.lastBaseTime = baseTime;
-
-        // Initialize the OpenLayers map instance if it doesn't exist
-        if (!this.map) {
-            this.map = new ol.Map({
-                target: 'rainradar-map',
-                layers: [
-                    new ol.layer.Tile({
-                        className: 'osmdark-map',
-                        opacity: 0.4, // Blends the map into the black background for a true MagicMirror look
-                        source: new ol.source.XYZ({
-                            url: 'https://tile.openstreetmap.de/{z}/{x}/{y}.png',
-                            crossOrigin: 'anonymous',
-                            referrerPolicy: 'no-referrer-when-downgrade'
-                        })
+    initMap: function(mapContainer) {
+        this.map = new ol.Map({
+            target: mapContainer,
+            layers: [
+                new ol.layer.Tile({
+                    className: "osmdark-map",
+                    opacity: 0.4,
+                    source: new ol.source.XYZ({
+                        url: "https://tile.openstreetmap.de/{z}/{x}/{y}.png",
+                        crossOrigin: "anonymous",
+                        referrerPolicy: "no-referrer-when-downgrade"
                     })
-                ],
-                view: new ol.View({
-                    center: ol.proj.fromLonLat([this.config.lon, this.config.lat]),
-                    zoom: this.config.zoomLevel
-                }),
-                controls: [] // Hide default map controls (zoom buttons, etc.)
-            });
-            // redraws the OpenLayer map when the module is getting resized or opened
-            const resizeObserver = new ResizeObserver(() => {
+                })
+            ],
+            view: new ol.View({
+                center: ol.proj.fromLonLat([this.config.lon, this.config.lat]),
+                zoom: this.config.zoomLevel
+            }),
+            controls: []
+        });
+
+        if (typeof ResizeObserver !== "undefined") {
+            this.resizeObserver = new ResizeObserver(() => {
                 if (this.map) {
                     this.log("DEBUG", "Map container size changed. Forcing OpenLayers redraw.");
                     this.map.updateSize();
                 }
             });
-            resizeObserver.observe(document.getElementById('rainradar-map'));
-         
+            this.resizeObserver.observe(mapContainer);
         }
+    },
 
-        // Generate the timeline frames based on config
-        const startMins = -Math.min(this.config.timePast, 120);
-        const endMins = Math.min(this.config.timeFuture, 120);
+    formatIsoTimestamp: function(date) {
+        return date.toISOString().split(".")[0] + "Z";
+    },
+
+    resolveLatestBaseTime: async function() {
+        // Floor to the current 5-minute interval (e.g., 08:04 -> 08:00).
+        const candidateTime = new Date();
+        candidateTime.setMilliseconds(0);
+        candidateTime.setSeconds(0);
+        candidateTime.setMinutes(Math.floor(candidateTime.getMinutes() / 5) * 5);
+        const timeStr = this.formatIsoTimestamp(candidateTime);
+
+        // Pre-flight 2x2px ping checks whether the newest DWD frame is already computed.
+        const testUrl = `${DWD_WMS_URL}?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&FORMAT=image/png&TRANSPARENT=true&LAYERS=${DWD_RADAR_LAYER}&TIME=${timeStr}&WIDTH=2&HEIGHT=2&CRS=EPSG:3857&BBOX=1113194,6621293,1113200,6621300`;
+
+        try {
+            const fetchOptions = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+                ? { signal: AbortSignal.timeout(PING_TIMEOUT_MS) }
+                : {};
+            const res = await fetch(testUrl, fetchOptions);
+            const contentType = res.headers.get("content-type");
+
+            if (!res.ok || (contentType && contentType.includes("xml"))) {
+                this.log("DEBUG", `DWD image for ${timeStr} not ready yet. Using -5 min fallback.`);
+                return new Date(candidateTime.getTime() - 5 * 60000);
+            }
+
+            this.log("DEBUG", `DWD image for ${timeStr} is online! Setting to NOW.`);
+            return candidateTime;
+        } catch (error) {
+            this.log("DEBUG", `Ping failed: ${error.message}. Falling back -5 mins.`);
+            return new Date(candidateTime.getTime() - 5 * 60000);
+        }
+    },
+
+    syncRadarLayers: function(baseTime) {
+        const clampedPast = Math.max(0, Math.min(this.config.timePast, 120));
+        const clampedFuture = Math.max(0, Math.min(this.config.timeFuture, 120));
         const step = Math.max(this.config.frameStep, 5);
-        
+
         let frameIndex = 0;
 
-        for (let mins = startMins; mins <= endMins; mins += step) {
+        for (let mins = -clampedPast; mins <= clampedFuture; mins += step) {
             const frameTime = new Date(baseTime.getTime() + mins * 60000);
-            const frameTimeStr = frameTime.toISOString().split('.')[0] + "Z";
+            const frameTimeStr = this.formatIsoTimestamp(frameTime);
 
-            // If a layer for this frame doesn't exist, create it
             if (!this.radarLayers[frameIndex]) {
                 const wmsSource = new ol.source.ImageWMS({
-                    url: 'https://maps.dwd.de/geoserver/dwd/wms',
-                    params: { 'LAYERS': 'dwd:Niederschlagsradar', 'TIME': frameTimeStr },
+                    url: DWD_WMS_URL,
+                    params: { LAYERS: DWD_RADAR_LAYER, TIME: frameTimeStr },
                     ratio: 1,
-                    serverType: 'geoserver',
-                    crossOrigin: 'anonymous'
+                    serverType: "geoserver",
+                    crossOrigin: "anonymous"
                 });
-                
+
                 const layer = new ol.layer.Image({
-                    className: 'radar-cloud-layer',
-                    opacity: frameIndex === 0 ? 0.7 : 0, // Only the first frame starts visible
+                    className: "radar-cloud-layer",
+                    opacity: 0,
                     visible: true,
                     source: wmsSource
                 });
-                
-                this.radarLayers.push({ layer: layer, time: frameTime, mins: mins });
+
+                this.radarLayers.push({ layer, time: frameTime, mins });
                 this.map.addLayer(layer);
             } else {
-                // If the layer exists, simply update its timestamp parameter to fetch the new image
-                this.radarLayers[frameIndex].time = frameTime;
-                this.radarLayers[frameIndex].mins = mins;
-                this.radarLayers[frameIndex].layer.setOpacity(frameIndex === 0 ? 0.7 : 0);
-                this.radarLayers[frameIndex].layer.getSource().updateParams({ 'TIME': frameTimeStr });
+                const entry = this.radarLayers[frameIndex];
+                entry.time = frameTime;
+                entry.mins = mins;
+                entry.layer.setOpacity(0);
+                entry.layer.getSource().updateParams({ TIME: frameTimeStr });
             }
             frameIndex++;
         }
 
-        // Clean up any remaining older layers if the timeline was shortened by the user
         while (this.radarLayers.length > frameIndex) {
             const oldLayer = this.radarLayers.pop();
             this.map.removeLayer(oldLayer.layer);
-            if (oldLayer.layer.getSource()) {
-                oldLayer.layer.getSource().dispose();
+            const source = oldLayer.layer.getSource();
+            if (source) {
+                source.dispose();
             }
             oldLayer.layer.dispose();
-            
         }
-        
-        this.startAnimation();
     },
 
-    startAnimation: function() {
-        if (this.animationTimer) clearInterval(this.animationTimer); 
-        
+    updateRadarData: async function() {
+        if (typeof ol === "undefined" || this.isUpdatingRadar || !this.showRadar || this.isSuspended) {
+            return;
+        }
+
+        this.isUpdatingRadar = true;
+        try {
+            const baseTime = await this.resolveLatestBaseTime();
+
+            // Abort if the module was hidden or suspended while the pre-flight ping was in-flight.
+            if (!this.showRadar || this.isSuspended) {
+                return;
+            }
+
+            if (this.lastBaseTime && this.lastBaseTime.getTime() === baseTime.getTime() && this.map) {
+                this.log("DEBUG", "Base time hasn't changed. Skipping OpenLayers update to save CPU.");
+                // Ensure animation is running again after suspend/resume even when baseTime did not advance.
+                if (!this.animationTimer && this.radarLayers.length > 0) {
+                    this.startAnimation(false);
+                } else if (this.radarLayers.length > 0) {
+                    this.updateTimeOverlay(this.radarLayers[this.currentStep]);
+                }
+                return;
+            }
+
+            if (!this.map) {
+                const mapContainer = document.getElementById("rainradar-map");
+                if (!mapContainer) {
+                    this.log("DEBUG", "Map container not in DOM yet. Skipping initialization.");
+                    return;
+                }
+                this.initMap(mapContainer);
+            }
+
+            this.lastBaseTime = baseTime;
+            this.syncRadarLayers(baseTime);
+            this.startAnimation(true);
+        } finally {
+            this.isUpdatingRadar = false;
+        }
+    },
+
+    getExpectedPrecipText: function() {
+        if (!this.currentPrecipType) return "";
+
+        const precipTexts = {
+            rain: this.config.textRainExpected,
+            snow: this.config.textSnowExpected,
+            sleet: this.config.textSleetExpected,
+            hail: this.config.textHailExpected
+        };
+        return precipTexts[this.currentPrecipType] ?? this.config.textRainExpected;
+    },
+
+    updateTimeOverlay: function(item) {
+        const timeEl = document.getElementById("rainradar-time");
+        if (!timeEl || !item) return;
+
+        const expectedText = this.getExpectedPrecipText();
+        let tag;
+        let tagColor;
+
+        if (item.mins < 0) {
+            tag = this.config.textPast;
+            tagColor = "#aaaaaa";
+        } else if (item.mins === 0) {
+            tag = this.config.textNow + expectedText;
+            tagColor = "#ffff00";
+        } else {
+            tag = this.config.textForecast + expectedText;
+            tagColor = "#00ff00";
+        }
+
+        const minDisplay = item.mins > 0 ? `+${item.mins}` : String(item.mins);
+        const hours = String(item.time.getHours()).padStart(2, "0");
+        const minutes = String(item.time.getMinutes()).padStart(2, "0");
+
+        const tagSpan = document.createElement("span");
+        tagSpan.className = "rainradar-tag";
+        tagSpan.style.color = tagColor;
+        tagSpan.textContent = tag;
+
+        timeEl.replaceChildren(
+            tagSpan,
+            document.createTextNode(` ${minDisplay} Min (${hours}:${minutes})`)
+        );
+    },
+
+    showFrame: function(index) {
+        if (this.radarLayers.length === 0) return;
+
+        const safeIndex = ((index % this.radarLayers.length) + this.radarLayers.length) % this.radarLayers.length;
+        for (let i = 0; i < this.radarLayers.length; i++) {
+            this.radarLayers[i].layer.setOpacity(i === safeIndex ? RADAR_OPACITY : 0);
+        }
+        this.currentStep = safeIndex;
+        this.updateTimeOverlay(this.radarLayers[safeIndex]);
+    },
+
+    startAnimation: function(resetToFirst = true) {
+        this.stopAnimation();
+        if (this.radarLayers.length === 0) return;
+
+        const initialStep = resetToFirst ? 0 : (this.currentStep % this.radarLayers.length);
+        this.showFrame(initialStep);
+
         this.animationTimer = setInterval(() => {
             if (this.radarLayers.length === 0) return;
-            
-            // Fade out the currently visible frame
-            this.radarLayers[this.currentStep].layer.setOpacity(0);
-            
-            // Advance to the next frame in the array
-            this.currentStep = (this.currentStep + 1) % this.radarLayers.length;
-            
-            // Fade in the new frame
+
+            const prevIndex = this.currentStep % this.radarLayers.length;
+            this.radarLayers[prevIndex].layer.setOpacity(0);
+
+            this.currentStep = (prevIndex + 1) % this.radarLayers.length;
             const currentItem = this.radarLayers[this.currentStep];
-            currentItem.layer.setOpacity(0.7);
-
-            // Determine the specific precipitation text based on backend analysis
-            let expectedText = this.config.textRainExpected;
-            if (this.currentPrecipType === "snow") expectedText = this.config.textSnowExpected;
-            else if (this.currentPrecipType === "sleet") expectedText = this.config.textSleetExpected;
-            else if (this.currentPrecipType === "hail") expectedText = this.config.textHailExpected;
-
-            // Format the UI tag based on where the frame sits on the timeline
-            let tag = this.config.textNow;
-            let tagColor = "#ffff00"; 
-            
-            if (currentItem.mins < 0) {
-                tag = this.config.textPast;
-                tagColor = "#aaaaaa";
-            } else if (currentItem.mins === 0) {
-                tag = this.config.textNow + expectedText;
-                tagColor = "#ffff00";
-            } else if (currentItem.mins > 0) {
-                tag = this.config.textForecast + expectedText;
-                tagColor = "#00ff00";
-            }
-
-            const minDisplay = currentItem.mins > 0 ? `+${currentItem.mins}` : currentItem.mins;
-            
-            // Update the UI timestamp overlay
-            const timeEl = document.getElementById("rainradar-time");
-            if (timeEl) {
-                timeEl.innerHTML = `<span style="color:${tagColor}; font-weight:bold; margin-right:5px;">${tag}</span> ${minDisplay} Min (${currentItem.time.getHours()}:${String(currentItem.time.getMinutes()).padStart(2, '0')})`;
-            }
+            currentItem.layer.setOpacity(RADAR_OPACITY);
+            this.updateTimeOverlay(currentItem);
         }, this.config.animationSpeed);
     }
 });

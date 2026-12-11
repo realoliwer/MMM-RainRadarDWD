@@ -8,17 +8,18 @@ export default defineConfig([
     {
         languageOptions: {
             ecmaVersion: 2022,
-            sourceType: "module",
+            sourceType: "module"
         },
         rules: {
             "no-unused-vars": "warn",
-            "no-undef": "warn"
+            "no-undef": "error"
         }
     },
 
     {
         files: ["MMM-RainRadarDWD.js"],
         languageOptions: {
+            sourceType: "script",
             globals: {
                 ...globals.browser,
                 Module: "readonly",
@@ -31,6 +32,7 @@ export default defineConfig([
     {
         files: ["node_helper.js"],
         languageOptions: {
+            sourceType: "commonjs",
             globals: {
                 ...globals.node
             }

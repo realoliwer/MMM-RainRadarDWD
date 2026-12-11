@@ -1,13 +1,38 @@
 const NodeHelper = require("node_helper");
 
+const LOG_LEVELS = { NONE: 0, ERROR: 1, INFO: 2, DEBUG: 3 };
+const BRIGHTSKY_API_URL = "https://api.brightsky.dev/weather";
+const REQUEST_TIMEOUT_MS = 15000;
+const RETRY_DELAY_MS = 30000;
+const KM_PER_DEGREE_LAT = 111.32;
+
 module.exports = NodeHelper.create({
-    retryTimer: null,
+    start: function() {
+        this.config = null;
+        this.updateTimer = null;
+        this.retryTimer = null;
+        this.isCheckingWeather = false;
+    },
+
+    stop: function() {
+        this.clearTimers();
+    },
+
+    clearTimers: function() {
+        if (this.updateTimer) {
+            clearInterval(this.updateTimer);
+            this.updateTimer = null;
+        }
+        if (this.retryTimer) {
+            clearTimeout(this.retryTimer);
+            this.retryTimer = null;
+        }
+    },
 
     log: function(level, message) {
-        // We handle custom logging here to respect the user's config level.
-        const levels = { "NONE": 0, "ERROR": 1, "INFO": 2, "DEBUG": 3 };
-        const configLevel = this.config && this.config.logLevel ? levels[this.config.logLevel.toUpperCase()] : 2;
-        const msgLevel = levels[level] || 2;
+        const configuredKey = (this.config?.logLevel || "INFO").toUpperCase();
+        const configLevel = LOG_LEVELS[configuredKey] ?? LOG_LEVELS.INFO;
+        const msgLevel = LOG_LEVELS[level] ?? LOG_LEVELS.INFO;
 
         if (msgLevel <= configLevel) {
             if (level === "ERROR") {
@@ -22,138 +47,184 @@ module.exports = NodeHelper.create({
         if (notification === "CONFIG") {
             this.config = payload;
             this.log("INFO", "Configuration received. Starting weather monitor...");
-            
-            // Fire the first check immediately, then start the polling loop
+
+            this.clearTimers();
             this.checkWeather();
-            
-            if (this.updateTimer) {
-                clearInterval(this.updateTimer);
-            }
+
+            const interval = Math.max(this.config.updateInterval || 600000, 60000);
             this.updateTimer = setInterval(() => {
                 this.log("DEBUG", "Regular update interval reached.");
                 this.checkWeather();
-            }, this.config.updateInterval);
+            }, interval);
         }
     },
 
+    buildScanLocations: function(lat, lon, rainSearchRadius) {
+        const locations = [{ lat, lon, name: "Center" }];
+
+        // Cross-scan (N/S/E/W) catches nearby storm cells on the ~2x2km DWD grid.
+        if (rainSearchRadius > 0) {
+            const latOffset = rainSearchRadius / KM_PER_DEGREE_LAT;
+            const cosLat = Math.max(Math.abs(Math.cos(lat * Math.PI / 180)), 0.01);
+            const lonOffset = rainSearchRadius / (KM_PER_DEGREE_LAT * cosLat);
+
+            locations.push(
+                { lat: lat + latOffset, lon, name: "North" },
+                { lat: lat - latOffset, lon, name: "South" },
+                { lat, lon: lon + lonOffset, name: "East" },
+                { lat, lon: lon - lonOffset, name: "West" }
+            );
+            this.log("DEBUG", `Search Radius active: ${rainSearchRadius}km. Scanning 5 points around base location.`);
+        } else {
+            this.log("DEBUG", "Scanning exact location only.");
+        }
+
+        return locations;
+    },
+
+    fetchLocationWeather: async function(loc, startIso, endIso) {
+        const params = new URLSearchParams({
+            lat: String(loc.lat),
+            lon: String(loc.lon),
+            date: startIso,
+            last_date: endIso
+        });
+        const url = `${BRIGHTSKY_API_URL}?${params.toString()}`;
+
+        this.log("DEBUG", `[${loc.name}] Requesting Lat: ${loc.lat}, Lon: ${loc.lon}`);
+        this.log("DEBUG", `[${loc.name}] URL: ${url}`);
+
+        const res = await fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+        if (!res.ok) {
+            throw new Error(`Status ${res.status}`);
+        }
+        const data = await res.json();
+        return { name: loc.name, weather: Array.isArray(data.weather) ? data.weather : [] };
+    },
+
+    findEarliestPrecipitation: function(responses, checkStart, limit) {
+        let earliestEvent = null;
+        let earliestTime = Infinity;
+
+        for (const response of responses) {
+            const relevantHours = response.weather.filter(h => {
+                const fTime = new Date(h.timestamp);
+                return fTime >= checkStart && fTime <= limit;
+            });
+
+            const eventAtLocation = relevantHours.find(h => h.precipitation > 0);
+            if (!eventAtLocation) {
+                this.log("DEBUG", `[${response.name}] All clear.`);
+                continue;
+            }
+
+            const eventTimestamp = new Date(eventAtLocation.timestamp).getTime();
+            const eventTimeStr = new Date(eventTimestamp).toLocaleTimeString();
+            this.log(
+                "DEBUG",
+                `[${response.name}] Hit! Precipitation: ${eventAtLocation.precipitation} mm | Condition: ${eventAtLocation.condition} | Expected at: ${eventTimeStr}`
+            );
+
+            if (eventTimestamp < earliestTime) {
+                earliestTime = eventTimestamp;
+                earliestEvent = {
+                    ...eventAtLocation,
+                    locationName: response.name
+                };
+            }
+        }
+
+        return earliestEvent;
+    },
+
+    scheduleRetry: function() {
+        if (this.retryTimer) {
+            clearTimeout(this.retryTimer);
+        }
+        this.retryTimer = setTimeout(() => {
+            this.retryTimer = null;
+            this.log("INFO", "Executing scheduled retry after previous failure...");
+            this.checkWeather();
+        }, RETRY_DELAY_MS);
+    },
+
     async checkWeather() {
+        if (!this.config || this.isCheckingWeather) {
+            return;
+        }
+
         if (this.retryTimer) {
             clearTimeout(this.retryTimer);
             this.retryTimer = null;
         }
 
-        const { lat, lon, showIfRainWithin, alwaysVisible, rainSearchRadius = 0 } = this.config;
+        this.isCheckingWeather = true;
+        const { lat, lon, showIfRainWithin = 120, alwaysVisible = false, rainSearchRadius = 0 } = this.config;
 
         try {
-            this.log("DEBUG", `--- WEATHER CHECK STARTED ---`);
-            
-            // 1. Establish the base location (Center)
-            const locations = [{ lat: lat, lon: lon, name: "Center" }];
-            
-            // Radar clouds often pass slightly offset from the exact GPS coordinate. By calculating 4 additional points (North, South, East, West), we simulate a wider catchment area to trigger the module even if a storm cell barely misses the precise center location. Keep in mind that the roster of DWD cells is roughly 2x2 kilometers
-            if (rainSearchRadius > 0) {
-                // Approximate degree conversion for latitude/longitude offsets based on the radius
-                const latOffset = rainSearchRadius / 111.32;
-                const lonOffset = rainSearchRadius / (111.32 * Math.cos(lat * Math.PI / 180));
+            this.log("DEBUG", "--- WEATHER CHECK STARTED ---");
 
-                locations.push({ lat: lat + latOffset, lon: lon, name: "North" });
-                locations.push({ lat: lat - latOffset, lon: lon, name: "South" });
-                locations.push({ lat: lat, lon: lon + lonOffset, name: "East" });
-                locations.push({ lat: lat, lon: lon - lonOffset, name: "West" });
-                
-                this.log("DEBUG", `Search Radius active: ${rainSearchRadius}km. Scanning 5 points around base location.`);
-            } else {
-                this.log("DEBUG", `Scanning exact location only.`);
-            }
-
-            const today = new Date().toISOString();
-
-            // 2. Fetch data from Bright Sky API for all calculated locations concurrently.
-            // Promise.all ensures we don't proceed until every location has reported its weather model.
-            const fetchPromises = locations.map(loc => {
-                const url = `https://api.brightsky.dev/weather?lat=${loc.lat}&lon=${loc.lon}&date=${today}`;
-                
-                this.log("DEBUG", `[${loc.name}] Requesting Lat: ${loc.lat}, Lon: ${loc.lon}`);
-                this.log("DEBUG", `[${loc.name}] URL: ${url}`);
-
-                return fetch(url).then(async res => {
-                    if (!res.ok) throw new Error(`Status ${res.status}`);
-                    const data = await res.json();
-                    return { name: loc.name, weather: data.weather };
-                });
-            });
-
-            const responses = await Promise.all(fetchPromises);
-
+            const locations = this.buildScanLocations(lat, lon, rainSearchRadius);
             const now = new Date();
-            
-            // BUGFIX (-60 minutes): The API delivers hourly forecasts (e.g., exactly at 15:00:00).
-            // If the current time is 15:15, a simple 'future check' would completely ignore the
-            // precipitation occurring in the currently active hour. Subtracting 60 minutes ensures
-            // the ongoing hour is always evaluated.
+
+            // Subtract 60 minutes so hourly forecasts covering the currently active hour are included.
             const checkStart = new Date(now.getTime() - 60 * 60000);
             const limit = new Date(now.getTime() + showIfRainWithin * 60000);
-            
+
             this.log("DEBUG", `Looking for rain between ${checkStart.toLocaleTimeString()} and ${limit.toLocaleTimeString()}`);
 
-            let upcomingEvent = null;
+            const startIso = checkStart.toISOString();
+            const endIso = limit.toISOString();
+            const settledResults = await Promise.allSettled(
+                locations.map(loc => this.fetchLocationWeather(loc, startIso, endIso))
+            );
 
-            // 3. Evaluate the fetched data
-            for (const response of responses) {
-                if (!response.weather) continue;
-
-                const relevantHours = response.weather.filter(h => {
-                    const fTime = new Date(h.timestamp);
-                    return fTime >= checkStart && fTime <= limit;
-                });
-
-                // Find the very first hour where precipitation > 0 is expected for this location
-                const eventAtLocation = relevantHours.find(h => h.precipitation > 0);
-
-                if (eventAtLocation) {
-                    const eventTime = new Date(eventAtLocation.timestamp).toLocaleTimeString();
-                    this.log("DEBUG", `[${response.name}] Hit! Precipitation: ${eventAtLocation.precipitation} mm | Condition: ${eventAtLocation.condition} | Expected at: ${eventTime}`);
-                    
-                    // Store the first detected event globally and append its location identifier for logging
-                    if (!upcomingEvent) {
-                        upcomingEvent = { 
-                            ...eventAtLocation, 
-                            locationName: response.name 
-                        };
-                    }
+            const responses = [];
+            const errors = [];
+            settledResults.forEach((result, idx) => {
+                if (result.status === "fulfilled") {
+                    responses.push(result.value);
                 } else {
-                    this.log("DEBUG", `[${response.name}] All clear.`);
+                    const locName = locations[idx].name;
+                    const errMsg = result.reason?.message || String(result.reason);
+                    errors.push(`[${locName}] ${errMsg}`);
+                    this.log("ERROR", `[${locName}] Weather fetch failed: ${errMsg}`);
                 }
+            });
+
+            if (responses.length === 0) {
+                throw new Error(errors.join("; ") || "All Bright Sky API requests failed.");
             }
 
-            // 4. Send visibility and precipitation data to the frontend module
+            const upcomingEvent = this.findEarliestPrecipitation(responses, checkStart, limit);
+
             if (!alwaysVisible) {
                 if (upcomingEvent) {
                     const upcomingTime = new Date(upcomingEvent.timestamp).toLocaleTimeString();
-                    this.log("INFO", `Precipitation detected nearby at [${upcomingEvent.locationName}] (${upcomingEvent.precipitation} mm, expected at ${upcomingTime}). Radar will be shown.`);
-                    this.sendSocketNotification("SHOW_RADAR", { show: true, precipType: upcomingEvent.condition || "rain" });
+                    this.log(
+                        "INFO",
+                        `Precipitation detected nearby at [${upcomingEvent.locationName}] (${upcomingEvent.precipitation} mm, expected at ${upcomingTime}). Radar will be shown.`
+                    );
+                    this.sendSocketNotification("SHOW_RADAR", {
+                        show: true,
+                        precipType: upcomingEvent.condition || "rain"
+                    });
                 } else {
-                    this.log("INFO", `No precipitation expected in the given timeframe or radius. Hiding radar.`);
+                    this.log("INFO", "No precipitation expected in the given timeframe or radius. Hiding radar.");
                     this.sendSocketNotification("SHOW_RADAR", { show: false });
                 }
             } else {
-                // If the user forces visibility, we still attempt to send the correct condition type
-                if (upcomingEvent) {
-                    this.sendSocketNotification("SHOW_RADAR", { show: true, precipType: upcomingEvent.condition || "rain" });
-                } else {
-                    this.sendSocketNotification("SHOW_RADAR", { show: true, precipType: "rain" });
-                }
+                this.sendSocketNotification("SHOW_RADAR", {
+                    show: true,
+                    precipType: upcomingEvent ? (upcomingEvent.condition || "rain") : null
+                });
             }
-
         } catch (error) {
             this.log("ERROR", `Fetch failed: ${error.message}`);
             this.log("INFO", "Network not ready or API unreachable. Scheduling automatic retry in 30 seconds...");
-            
-            // Automatic retry mechanism to prevent the module from failing silently on network drops
-            this.retryTimer = setTimeout(() => {
-                this.log("INFO", "Executing scheduled retry after previous failure...");
-                this.checkWeather();
-            }, 30000); 
+            this.scheduleRetry();
+        } finally {
+            this.isCheckingWeather = false;
         }
     }
 });
