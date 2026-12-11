@@ -3,6 +3,10 @@
 All notable changes to this project will be documented in this file.
 
 
+## [1.1.0] - Unreleased
+### Added
+- *(Planned features for 1.1.0)*
+
 ## [1.0.2] - 2026-12-11
 ### Changed
 - Refactored `MMM-RainRadarDWD.js` and `node_helper.js` into smaller helper methods with safer DOM construction (`textContent` instead of `innerHTML`) and moved inline styles into `MMM-RainRadarDWD.css`.

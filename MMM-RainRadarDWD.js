@@ -86,7 +86,7 @@ Module.register("MMM-RainRadarDWD", {
         this.currentStep = 0;
         this.lastBaseTime = null;
 
-        this.log("INFO", "Module version 1.0.2 started.");
+        this.log("INFO", "Module version 1.1.0 started.");
         this.sendSocketNotification("CONFIG", this.config);
     },
 
