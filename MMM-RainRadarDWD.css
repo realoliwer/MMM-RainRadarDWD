@@ -13,16 +13,17 @@
     background-color: #111;
 }
 
-/* Time display overlay */
+/* Time & countdown display overlay */
 #rainradar-time {
     position: absolute;
     top: 5px;
     left: 5px;
     background: rgba(0, 0, 0, 0.8);
-    padding: 3px 8px;
+    padding: 4px 8px;
     font-size: 14px;
+    line-height: 1.25;
     border-radius: 4px;
-    z-index: 10;
+    z-index: 12;
     color: #fff;
     font-family: Arial, sans-serif;
 }
@@ -30,6 +31,13 @@
 .rainradar-tag {
     font-weight: bold;
     margin-right: 5px;
+}
+
+.rainradar-countdown {
+    font-size: 12px;
+    color: #00e5ff;
+    margin-top: 2px;
+    font-weight: bold;
 }
 
 /* OpenStreetMap attribution overlay */
@@ -40,6 +48,10 @@
     font-size: 9px;
     color: #666;
     z-index: 10;
+}
+
+#rainradar-wrapper.has-timeline .rainradar-attribution {
+    bottom: 6px;
 }
 
 .rainradar-attribution a {
@@ -130,10 +142,93 @@
 }
 
 /* Legend Anchoring */
-.legend-pos-bottom { bottom: 10px; }
-.legend-pos-top { top: 40px; } 
+.legend-pos-bottom { bottom: 16px; }
+.legend-pos-top { top: 40px; }
 .legend-pos-left { left: 10px; }
 .legend-pos-right { right: 10px; }
+
+#rainradar-wrapper.has-countdown .legend-pos-top {
+    top: 54px;
+}
+
+#rainradar-wrapper.has-rain-chart .legend-pos-bottom {
+    bottom: 64px;
+}
+
+/* --- 2-Hour Mini Precipitation Intensity Sparkline --- */
+#rainradar-sparkline {
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: 18px;
+    z-index: 11;
+    background: rgba(0, 0, 0, 0.72);
+    border-radius: 6px;
+    padding: 4px 6px 2px 6px;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    pointer-events: none;
+}
+
+.sparkline-bars {
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    height: 22px;
+    width: 100%;
+}
+
+.sparkline-bar {
+    flex: 1;
+    min-width: 2px;
+    border-radius: 2px 2px 0 0;
+    transition: height 0.3s ease;
+}
+
+.sparkline-bar-dry {
+    height: 2px;
+    background-color: rgba(255, 255, 255, 0.16);
+}
+
+.sparkline-axis {
+    display: flex;
+    justify-content: space-between;
+    font-size: 9px;
+    color: #bbb;
+    font-family: Arial, sans-serif;
+    margin-top: 2px;
+    line-height: 1;
+}
+
+/* --- Subtle Animation Timeline Progress Bar --- */
+#rainradar-timeline {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 4px;
+    background: rgba(255, 255, 255, 0.18);
+    z-index: 15;
+    pointer-events: none;
+}
+
+.timeline-progress {
+    height: 100%;
+    width: 0;
+    background: #ffff00;
+    transition: width 0.35s linear, background-color 0.25s ease;
+}
+
+.timeline-now-marker {
+    position: absolute;
+    top: -3px;
+    width: 2px;
+    height: 7px;
+    background: #ffff00;
+    box-shadow: 0 0 4px #000;
+    transform: translateX(-50%);
+}
 
 /* Filter to turn the standard light OSM tiles into a sleek Dark Mode map */
 .osmdark-map {

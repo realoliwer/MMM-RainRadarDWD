@@ -1,7 +1,7 @@
 const LOG_LEVELS = { NONE: 0, ERROR: 1, INFO: 2, DEBUG: 3 };
 const DWD_WMS_URL = "https://maps.dwd.de/geoserver/dwd/wms";
 const DWD_RADAR_LAYER = "dwd:Niederschlagsradar";
-const RADAR_OPACITY = 0.7;
+const DEFAULT_MAP_TILE_URL = "https://tile.openstreetmap.de/{z}/{x}/{y}.png";
 const RADAR_REFRESH_MS = 2 * 60 * 1000;
 const DOM_CHECK_INTERVAL_MS = 50;
 const DOM_CHECK_MAX_RETRIES = 50;
@@ -15,12 +15,14 @@ Module.register("MMM-RainRadarDWD", {
         updateInterval: 10 * 60 * 1000,
         showIfRainWithin: 120,
         rainSearchRadius: 0,
+        minPrecipitation: 0.1,
         alwaysVisible: false,
 
         timePast: 60,
         timeFuture: 120,
         frameStep: 10,
         animationSpeed: 2000,
+        loopEndDelay: 1500,
 
         width: "350px",
         height: "350px",
@@ -28,9 +30,15 @@ Module.register("MMM-RainRadarDWD", {
         markerSymbol: "fa-home",
         markerColor: "#ff0000",
         cloudBlur: 12,
+        mapOpacity: 0.4,
+        radarOpacity: 0.7,
+        mapTileUrl: DEFAULT_MAP_TILE_URL,
 
         showLegend: true,
         legendPosition: "bottom",
+        showCountdown: true,
+        showRainChart: true,
+        showTimeline: true,
 
         textPast: "PAST",
         textNow: "NOW",
@@ -39,6 +47,13 @@ Module.register("MMM-RainRadarDWD", {
         textSnowExpected: " - Snow expected:",
         textSleetExpected: " - Sleet expected:",
         textHailExpected: " - Hail expected:",
+        textPrecipRain: "Rain",
+        textPrecipSnow: "Snow",
+        textPrecipSleet: "Sleet",
+        textPrecipHail: "Hail",
+        textIn: "in",
+        textMin: "Min",
+        textNowShort: "now",
         textLoading: "Loading data...",
         textLight: "Light",
         textHeavy: "Heavy",
@@ -70,6 +85,12 @@ Module.register("MMM-RainRadarDWD", {
         }
     },
 
+    clampOpacity: function(value, fallback) {
+        const num = Number(value);
+        if (!Number.isFinite(num)) return fallback;
+        return Math.max(0, Math.min(1, num));
+    },
+
     start: function() {
         this.config = Object.assign({}, this.defaults, this.config);
 
@@ -77,6 +98,8 @@ Module.register("MMM-RainRadarDWD", {
         this.isSuspended = false;
         this.isUpdatingRadar = false;
         this.currentPrecipType = null;
+        this.rainSummary = null;
+        this.rainTimeline = [];
         this.map = null;
         this.resizeObserver = null;
         this.radarLayers = [];
@@ -103,6 +126,12 @@ Module.register("MMM-RainRadarDWD", {
             return wrapper;
         }
 
+        const hasChart = Boolean(this.config.showRainChart && this.rainTimeline.length > 0);
+        const hasCountdown = Boolean(this.config.showCountdown && this.rainSummary);
+        if (hasChart) wrapper.classList.add("has-rain-chart");
+        if (this.config.showTimeline) wrapper.classList.add("has-timeline");
+        if (hasCountdown) wrapper.classList.add("has-countdown");
+
         const mapEl = document.createElement("div");
         mapEl.id = "rainradar-map";
         wrapper.appendChild(mapEl);
@@ -114,6 +143,15 @@ Module.register("MMM-RainRadarDWD", {
 
         if (this.config.showLegend) {
             wrapper.appendChild(this.buildLegendElement());
+        }
+
+        if (this.config.showRainChart) {
+            const chartEl = this.buildRainChartElement();
+            wrapper.appendChild(chartEl);
+        }
+
+        if (this.config.showTimeline) {
+            wrapper.appendChild(this.buildTimelineElement());
         }
 
         const markerEl = document.createElement("div");
@@ -165,6 +203,134 @@ Module.register("MMM-RainRadarDWD", {
         return legendEl;
     },
 
+    buildRainChartElement: function() {
+        const container = document.createElement("div");
+        container.id = "rainradar-sparkline";
+        this.populateRainChart(container);
+        return container;
+    },
+
+    getIntensityColor: function(rateMmH) {
+        if (rateMmH < 0.5) return "#00ffff";
+        if (rateMmH < 1.5) return "#00ff00";
+        if (rateMmH < 4.0) return "#ffff00";
+        if (rateMmH < 10.0) return "#ffaa00";
+        if (rateMmH < 20.0) return "#ff0000";
+        return "#ff00ff";
+    },
+
+    populateRainChart: function(container) {
+        if (!container) return;
+
+        if (!this.rainTimeline || this.rainTimeline.length === 0) {
+            container.style.display = "none";
+            container.replaceChildren();
+            return;
+        }
+
+        container.style.display = "flex";
+        const barsEl = document.createElement("div");
+        barsEl.className = "sparkline-bars";
+
+        for (const point of this.rainTimeline) {
+            const bar = document.createElement("div");
+            bar.className = "sparkline-bar";
+            const rate = Number(point.rateMmH) || 0;
+
+            if (rate > 0) {
+                // Square-root scale keeps light rain visible while distinguishing heavy downpours.
+                const ratio = Math.min(1, Math.sqrt(rate / 10));
+                const heightPct = Math.max(15, Math.round(ratio * 100));
+                bar.style.height = `${heightPct}%`;
+                bar.style.backgroundColor = this.getIntensityColor(rate);
+            } else {
+                bar.classList.add("sparkline-bar-dry");
+            }
+            barsEl.appendChild(bar);
+        }
+
+        const axisEl = document.createElement("div");
+        axisEl.className = "sparkline-axis";
+
+        const startLbl = document.createElement("span");
+        startLbl.textContent = this.config.textNow;
+        const midLbl = document.createElement("span");
+        midLbl.textContent = "+1h";
+        const endLbl = document.createElement("span");
+        endLbl.textContent = "+2h";
+
+        axisEl.appendChild(startLbl);
+        axisEl.appendChild(midLbl);
+        axisEl.appendChild(endLbl);
+
+        container.replaceChildren(barsEl, axisEl);
+    },
+
+    updateRainChart: function() {
+        const wrapper = document.getElementById("rainradar-wrapper");
+        const chartEl = document.getElementById("rainradar-sparkline");
+        const hasChart = Boolean(this.config.showRainChart && this.rainTimeline.length > 0);
+
+        if (wrapper) {
+            wrapper.classList.toggle("has-rain-chart", hasChart);
+        }
+        if (chartEl) {
+            this.populateRainChart(chartEl);
+        }
+    },
+
+    buildTimelineElement: function() {
+        const track = document.createElement("div");
+        track.id = "rainradar-timeline";
+
+        const progress = document.createElement("div");
+        progress.id = "rainradar-timeline-progress";
+        progress.className = "timeline-progress";
+        track.appendChild(progress);
+
+        const nowMarker = document.createElement("div");
+        nowMarker.id = "rainradar-timeline-now";
+        nowMarker.className = "timeline-now-marker";
+        track.appendChild(nowMarker);
+
+        return track;
+    },
+
+    updateTimeline: function(frameIndex) {
+        if (!this.config.showTimeline || this.radarLayers.length === 0) return;
+
+        const progressEl = document.getElementById("rainradar-timeline-progress");
+        const nowMarkerEl = document.getElementById("rainradar-timeline-now");
+        const total = this.radarLayers.length;
+        const item = this.radarLayers[frameIndex];
+
+        if (progressEl && item) {
+            const pct = total > 1 ? (frameIndex / (total - 1)) * 100 : 100;
+            progressEl.style.width = `${pct.toFixed(1)}%`;
+            if (item.mins < 0) {
+                progressEl.style.backgroundColor = "#aaaaaa";
+            } else if (item.mins === 0) {
+                progressEl.style.backgroundColor = "#ffff00";
+            } else {
+                progressEl.style.backgroundColor = "#00ff00";
+            }
+        }
+
+        if (nowMarkerEl) {
+            const firstMins = this.radarLayers[0].mins;
+            const lastMins = this.radarLayers[total - 1].mins;
+            const span = lastMins - firstMins;
+
+            if (span > 0 && firstMins <= 0 && lastMins >= 0) {
+                const nowPct = ((0 - firstMins) / span) * 100;
+                nowMarkerEl.style.display = "block";
+                nowMarkerEl.style.left = `${nowPct.toFixed(1)}%`;
+            } else {
+                nowMarkerEl.style.display = "none";
+            }
+        }
+    },
+
     socketNotificationReceived: function(notification, payload) {
         if (notification !== "SHOW_RADAR" || !payload) return;
 
@@ -172,6 +338,8 @@ Module.register("MMM-RainRadarDWD", {
             const wasHidden = !this.showRadar;
             this.showRadar = true;
             this.currentPrecipType = payload.precipType ?? null;
+            this.rainSummary = payload.rainSummary ?? null;
+            this.rainTimeline = Array.isArray(payload.rainTimeline) ? payload.rainTimeline : [];
 
             if (wasHidden) {
                 // Inject the map container before initializing OpenLayers so the canvas measures properly.
@@ -179,13 +347,22 @@ Module.register("MMM-RainRadarDWD", {
                 if (!this.isSuspended) {
                     this.waitForMapContainer();
                 }
-            } else if (!this.isSuspended) {
-                this.updateRadarData();
-                this.startRadarUpdateInterval();
+            } else {
+                const wrapper = document.getElementById("rainradar-wrapper");
+                if (wrapper) {
+                    wrapper.classList.toggle("has-countdown", Boolean(this.config.showCountdown && this.rainSummary));
+                }
+                this.updateRainChart();
+                if (!this.isSuspended) {
+                    this.updateRadarData();
+                    this.startRadarUpdateInterval();
+                }
             }
         } else {
             this.showRadar = false;
             this.currentPrecipType = null;
+            this.rainSummary = null;
+            this.rainTimeline = [];
             this.clearDomCheckTimer();
             this.stopAnimation();
             this.stopRadarUpdateInterval();
@@ -206,6 +383,7 @@ Module.register("MMM-RainRadarDWD", {
 
             if (document.getElementById("rainradar-map")) {
                 this.clearDomCheckTimer();
+                this.updateRainChart();
                 this.updateRadarData();
                 this.startRadarUpdateInterval();
                 return;
@@ -266,7 +444,7 @@ Module.register("MMM-RainRadarDWD", {
 
     stopAnimation: function() {
         if (this.animationTimer) {
-            clearInterval(this.animationTimer);
+            clearTimeout(this.animationTimer);
             this.animationTimer = null;
         }
     },
@@ -300,14 +478,17 @@ Module.register("MMM-RainRadarDWD", {
     },
 
     initMap: function(mapContainer) {
+        const mapOpacity = this.clampOpacity(this.config.mapOpacity, 0.4);
+        const mapTileUrl = this.config.mapTileUrl || DEFAULT_MAP_TILE_URL;
+
         this.map = new ol.Map({
             target: mapContainer,
             layers: [
                 new ol.layer.Tile({
                     className: "osmdark-map",
-                    opacity: 0.4,
+                    opacity: mapOpacity,
                     source: new ol.source.XYZ({
-                        url: "https://tile.openstreetmap.de/{z}/{x}/{y}.png",
+                        url: mapTileUrl,
                         crossOrigin: "anonymous",
                         referrerPolicy: "no-referrer-when-downgrade"
                     })
@@ -470,11 +651,36 @@ Module.register("MMM-RainRadarDWD", {
         return precipTexts[this.currentPrecipType] ?? this.config.textRainExpected;
     },
 
+    getPrecipNoun: function() {
+        const nouns = {
+            rain: this.config.textPrecipRain,
+            snow: this.config.textPrecipSnow,
+            sleet: this.config.textPrecipSleet,
+            hail: this.config.textPrecipHail
+        };
+        return nouns[this.currentPrecipType] ?? this.config.textPrecipRain;
+    },
+
+    formatCountdownText: function() {
+        if (!this.config.showCountdown || !this.rainSummary) return "";
+
+        const precipNoun = this.getPrecipNoun();
+        const { isOngoing, startsInMin, durationMin, continuesBeyondForecast } = this.rainSummary;
+        const durationPrefix = continuesBeyondForecast ? ">" : "~";
+        const durationLabel = `${durationPrefix}${durationMin} ${this.config.textMin}`;
+
+        if (isOngoing) {
+            return `${precipNoun} ${this.config.textNowShort} (${durationLabel})`;
+        }
+        return `${precipNoun} ${this.config.textIn} ~${startsInMin} ${this.config.textMin} (${durationLabel})`;
+    },
+
     updateTimeOverlay: function(item) {
         const timeEl = document.getElementById("rainradar-time");
         if (!timeEl || !item) return;
 
-        const expectedText = this.getExpectedPrecipText();
+        const countdownText = this.formatCountdownText();
+        const expectedText = countdownText ? "" : this.getExpectedPrecipText();
         let tag;
         let tagColor;
 
@@ -493,26 +699,69 @@ Module.register("MMM-RainRadarDWD", {
         const hours = String(item.time.getHours()).padStart(2, "0");
         const minutes = String(item.time.getMinutes()).padStart(2, "0");
 
+        const frameRow = document.createElement("div");
+        frameRow.className = "rainradar-time-row";
+
         const tagSpan = document.createElement("span");
         tagSpan.className = "rainradar-tag";
         tagSpan.style.color = tagColor;
         tagSpan.textContent = tag;
 
-        timeEl.replaceChildren(
-            tagSpan,
-            document.createTextNode(` ${minDisplay} Min (${hours}:${minutes})`)
-        );
+        frameRow.appendChild(tagSpan);
+        frameRow.appendChild(document.createTextNode(` ${minDisplay} ${this.config.textMin} (${hours}:${minutes})`));
+
+        if (countdownText) {
+            const countdownRow = document.createElement("div");
+            countdownRow.className = "rainradar-countdown";
+            countdownRow.textContent = countdownText;
+            timeEl.replaceChildren(frameRow, countdownRow);
+        } else {
+            timeEl.replaceChildren(frameRow);
+        }
     },
 
     showFrame: function(index) {
         if (this.radarLayers.length === 0) return;
 
+        const radarOpacity = this.clampOpacity(this.config.radarOpacity, 0.7);
         const safeIndex = ((index % this.radarLayers.length) + this.radarLayers.length) % this.radarLayers.length;
         for (let i = 0; i < this.radarLayers.length; i++) {
-            this.radarLayers[i].layer.setOpacity(i === safeIndex ? RADAR_OPACITY : 0);
+            this.radarLayers[i].layer.setOpacity(i === safeIndex ? radarOpacity : 0);
         }
         this.currentStep = safeIndex;
         this.updateTimeOverlay(this.radarLayers[safeIndex]);
+        this.updateTimeline(safeIndex);
+    },
+
+    scheduleNextFrame: function() {
+        if (this.radarLayers.length === 0 || this.isSuspended || !this.showRadar) {
+            this.animationTimer = null;
+            return;
+        }
+
+        const baseDelay = Math.max(200, Number(this.config.animationSpeed) || 2000);
+        const endDelay = Math.max(0, Number(this.config.loopEndDelay) || 0);
+        const isLastFrame = this.radarLayers.length > 1 && this.currentStep === this.radarLayers.length - 1;
+        const delay = isLastFrame ? baseDelay + endDelay : baseDelay;
+
+        this.animationTimer = setTimeout(() => {
+            if (this.radarLayers.length === 0 || this.isSuspended || !this.showRadar) {
+                this.animationTimer = null;
+                return;
+            }
+
+            const radarOpacity = this.clampOpacity(this.config.radarOpacity, 0.7);
+            const prevIndex = this.currentStep % this.radarLayers.length;
+            this.radarLayers[prevIndex].layer.setOpacity(0);
+
+            this.currentStep = (prevIndex + 1) % this.radarLayers.length;
+            const currentItem = this.radarLayers[this.currentStep];
+            currentItem.layer.setOpacity(radarOpacity);
+            this.updateTimeOverlay(currentItem);
+            this.updateTimeline(this.currentStep);
+
+            this.scheduleNextFrame();
+        }, delay);
     },
 
     startAnimation: function(resetToFirst = true) {
@@ -521,17 +770,6 @@ Module.register("MMM-RainRadarDWD", {
 
         const initialStep = resetToFirst ? 0 : (this.currentStep % this.radarLayers.length);
         this.showFrame(initialStep);
-
-        this.animationTimer = setInterval(() => {
-            if (this.radarLayers.length === 0) return;
-
-            const prevIndex = this.currentStep % this.radarLayers.length;
-            this.radarLayers[prevIndex].layer.setOpacity(0);
-
-            this.currentStep = (prevIndex + 1) % this.radarLayers.length;
-            const currentItem = this.radarLayers[this.currentStep];
-            currentItem.layer.setOpacity(RADAR_OPACITY);
-            this.updateTimeOverlay(currentItem);
-        }, this.config.animationSpeed);
+        this.scheduleNextFrame();
     }
 });

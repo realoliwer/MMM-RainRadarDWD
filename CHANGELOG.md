@@ -5,7 +5,18 @@ All notable changes to this project will be documented in this file.
 
 ## [1.1.0] - Unreleased
 ### Added
-- *(Planned features for 1.1.0)*
+- Switched smart visibility detection to the Bright Sky `/radar` endpoint (official DWD 5-minute 1×1 km RV radar grid) for single-request area scanning via `rainSearchRadius`, querying `/weather` only when precipitation is detected to determine the precipitation type (`rain`/`snow`/`sleet`/`hail`).
+- Added real precipitation countdown banner (`showCountdown`, e.g., `Rain in ~15 Min (~40 Min)` or `Rain now (~35 Min)`) with customizable text options (`textPrecipRain`, `textPrecipSnow`, `textPrecipSleet`, `textPrecipHail`, `textIn`, `textMin`, `textNowShort`).
+- Added optional 2-hour mini precipitation intensity sparkline (`showRainChart`) color-matched to the DWD radar scale.
+- Added configurable minimum precipitation threshold `minPrecipitation` (in `mm/h`, default `0.1`) to filter out negligible drizzle.
+- Added configurable pause at the end of each animation loop (`loopEndDelay`, default `1500` ms) and a subtle timeline progress bar with a `NOW` marker (`showTimeline`).
+- Added mirror fine-tuning options `mapOpacity` (default `0.4`), `radarOpacity` (default `0.7`), and `mapTileUrl`.
+
+### Upgrade Notes (No Breaking Changes)
+- Existing configurations continue to work without changes; no config options were removed or renamed.
+- **Custom translations:** Since `showCountdown: true` is enabled by default, the countdown banner uses the new `textPrecip*` / `textIn` / `textMin` / `textNowShort` options (English defaults). If you previously translated `textRainExpected` etc. (e.g., to German), either translate the new `textPrecip*` options as well or set `showCountdown: false` to keep the previous single-line labels.
+- **New default UI features:** `showCountdown`, `showRainChart`, `showTimeline` (all `true`), and `loopEndDelay` (`1500` ms) are active out of the box and can be disabled individually (`false` / `0`) if you prefer the minimal look.
+- **Sensitivity & radius:** `minPrecipitation` now defaults to `0.1` mm/h (set `0` to trigger on any trace `> 0` as before). `rainSearchRadius` keeps the same `km` unit and now scans the full area around your location (up to `50` km) in a single request.
 
 ## [1.0.2] - 2026-12-11
 ### Changed

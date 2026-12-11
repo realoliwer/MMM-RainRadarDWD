@@ -1,10 +1,14 @@
 const NodeHelper = require("node_helper");
 
 const LOG_LEVELS = { NONE: 0, ERROR: 1, INFO: 2, DEBUG: 3 };
-const BRIGHTSKY_API_URL = "https://api.brightsky.dev/weather";
+const BRIGHTSKY_RADAR_URL = "https://api.brightsky.dev/radar";
+const BRIGHTSKY_WEATHER_URL = "https://api.brightsky.dev/weather";
 const REQUEST_TIMEOUT_MS = 15000;
 const RETRY_DELAY_MS = 30000;
-const KM_PER_DEGREE_LAT = 111.32;
+const RADAR_SLOT_MINUTES = 5;
+const SPARKLINE_HORIZON_MINUTES = 120;
+const MAX_SEARCH_RADIUS_KM = 50;
+const VALID_PRECIP_CONDITIONS = new Set(["rain", "snow", "sleet", "hail"]);
 
 module.exports = NodeHelper.create({
     start: function() {
@@ -46,7 +50,7 @@ module.exports = NodeHelper.create({
     socketNotificationReceived: function(notification, payload) {
         if (notification === "CONFIG") {
             this.config = payload;
-            this.log("INFO", "Configuration received. Starting weather monitor...");
+            this.log("INFO", "Configuration received. Starting radar monitor...");
 
             this.clearTimers();
             this.checkWeather();
@@ -59,82 +63,189 @@ module.exports = NodeHelper.create({
         }
     },
 
-    buildScanLocations: function(lat, lon, rainSearchRadius) {
-        const locations = [{ lat, lon, name: "Center" }];
+    /**
+     * Fetches 5-minute DWD RV radar data from Bright Sky /radar in a single request.
+     * Each grid value is in 0.01 mm per 5 minutes (x 0.12 = mm/h).
+     */
+    fetchRadarData: async function(lat, lon, rainSearchRadius, startIso, endIso) {
+        const clampedRadiusKm = Math.max(0, Math.min(Number(rainSearchRadius) || 0, MAX_SEARCH_RADIUS_KM));
+        const distanceMeters = Math.round(clampedRadiusKm * 1000);
 
-        // Cross-scan (N/S/E/W) catches nearby storm cells on the ~2x2km DWD grid.
-        if (rainSearchRadius > 0) {
-            const latOffset = rainSearchRadius / KM_PER_DEGREE_LAT;
-            const cosLat = Math.max(Math.abs(Math.cos(lat * Math.PI / 180)), 0.01);
-            const lonOffset = rainSearchRadius / (KM_PER_DEGREE_LAT * cosLat);
-
-            locations.push(
-                { lat: lat + latOffset, lon, name: "North" },
-                { lat: lat - latOffset, lon, name: "South" },
-                { lat, lon: lon + lonOffset, name: "East" },
-                { lat, lon: lon - lonOffset, name: "West" }
-            );
-            this.log("DEBUG", `Search Radius active: ${rainSearchRadius}km. Scanning 5 points around base location.`);
-        } else {
-            this.log("DEBUG", "Scanning exact location only.");
-        }
-
-        return locations;
-    },
-
-    fetchLocationWeather: async function(loc, startIso, endIso) {
         const params = new URLSearchParams({
-            lat: String(loc.lat),
-            lon: String(loc.lon),
+            lat: String(lat),
+            lon: String(lon),
+            distance: String(distanceMeters),
+            format: "plain",
             date: startIso,
             last_date: endIso
         });
-        const url = `${BRIGHTSKY_API_URL}?${params.toString()}`;
+        const url = `${BRIGHTSKY_RADAR_URL}?${params.toString()}`;
 
-        this.log("DEBUG", `[${loc.name}] Requesting Lat: ${loc.lat}, Lon: ${loc.lon}`);
-        this.log("DEBUG", `[${loc.name}] URL: ${url}`);
+        this.log("DEBUG", `[Radar] Requesting Lat: ${lat}, Lon: ${lon}, Distance: ${distanceMeters}m`);
+        this.log("DEBUG", `[Radar] URL: ${url}`);
 
         const res = await fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
         if (!res.ok) {
-            throw new Error(`Status ${res.status}`);
+            throw new Error(`Radar API status ${res.status}`);
         }
         const data = await res.json();
-        return { name: loc.name, weather: Array.isArray(data.weather) ? data.weather : [] };
+        return Array.isArray(data.radar) ? data.radar : [];
     },
 
-    findEarliestPrecipitation: function(responses, checkStart, limit) {
-        let earliestEvent = null;
-        let earliestTime = Infinity;
+    /**
+     * Fetches hourly weather condition from Bright Sky /weather (1 single request)
+     * strictly to classify precipitation type (rain / snow / sleet / hail).
+     */
+    fetchPrecipitationType: async function(lat, lon, targetTimestampMs) {
+        const windowStart = new Date(targetTimestampMs - 60 * 60000).toISOString();
+        const windowEnd = new Date(targetTimestampMs + 60 * 60000).toISOString();
 
-        for (const response of responses) {
-            const relevantHours = response.weather.filter(h => {
-                const fTime = new Date(h.timestamp);
-                return fTime >= checkStart && fTime <= limit;
-            });
+        const params = new URLSearchParams({
+            lat: String(lat),
+            lon: String(lon),
+            date: windowStart,
+            last_date: windowEnd
+        });
+        const url = `${BRIGHTSKY_WEATHER_URL}?${params.toString()}`;
 
-            const eventAtLocation = relevantHours.find(h => h.precipitation > 0);
-            if (!eventAtLocation) {
-                this.log("DEBUG", `[${response.name}] All clear.`);
-                continue;
+        this.log("DEBUG", `[Weather] Fetching precipitation type from ${url}`);
+
+        try {
+            const res = await fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+            if (!res.ok) {
+                throw new Error(`Status ${res.status}`);
+            }
+            const data = await res.json();
+            const records = Array.isArray(data.weather) ? data.weather : [];
+
+            let bestMatch = null;
+            let bestDelta = Infinity;
+
+            for (const rec of records) {
+                if (!VALID_PRECIP_CONDITIONS.has(rec.condition)) continue;
+                const delta = Math.abs(new Date(rec.timestamp).getTime() - targetTimestampMs);
+                if (delta < bestDelta) {
+                    bestDelta = delta;
+                    bestMatch = rec.condition;
+                }
             }
 
-            const eventTimestamp = new Date(eventAtLocation.timestamp).getTime();
-            const eventTimeStr = new Date(eventTimestamp).toLocaleTimeString();
-            this.log(
-                "DEBUG",
-                `[${response.name}] Hit! Precipitation: ${eventAtLocation.precipitation} mm | Condition: ${eventAtLocation.condition} | Expected at: ${eventTimeStr}`
-            );
+            if (bestMatch) {
+                this.log("DEBUG", `[Weather] Detected precipitation type: ${bestMatch}`);
+                return bestMatch;
+            }
+        } catch (error) {
+            this.log("ERROR", `[Weather] Precipitation type lookup failed (${error.message}). Falling back to 'rain'.`);
+        }
 
-            if (eventTimestamp < earliestTime) {
-                earliestTime = eventTimestamp;
-                earliestEvent = {
-                    ...eventAtLocation,
-                    locationName: response.name
+        return "rain";
+    },
+
+    /**
+     * Finds the maximum raw precipitation value (0.01 mm / 5 min) in a 2D radar grid.
+     */
+    getMaxGridValue: function(grid) {
+        if (!Array.isArray(grid)) return 0;
+        let maxVal = 0;
+        for (const row of grid) {
+            if (!Array.isArray(row)) continue;
+            for (const val of row) {
+                if (typeof val === "number" && val > maxVal) {
+                    maxVal = val;
+                }
+            }
+        }
+        return maxVal;
+    },
+
+    /**
+     * Evaluates Bright Sky /radar frames against minPrecipitation (mm/h) and showIfRainWithin (min).
+     * Returns visibility trigger, countdown summary (start/duration/peak), and 2h sparkline points.
+     */
+    analyzeRadarFrames: function(radarFrames, nowMs, showIfRainWithin, minPrecipitation) {
+        const thresholdMmH = Math.max(0, Number(minPrecipitation) || 0);
+        const triggerLimitMs = nowMs + showIfRainWithin * 60000;
+        const activeStartMs = nowMs - RADAR_SLOT_MINUTES * 60000;
+        const sparklineEndMs = nowMs + SPARKLINE_HORIZON_MINUTES * 60000;
+
+        const slots = radarFrames
+            .map(frame => {
+                const timestampMs = new Date(frame.timestamp).getTime();
+                const rawMax = this.getMaxGridValue(frame.precipitation_5);
+                // 0.01 mm per 5 min * 12 = mm/h
+                const rateMmH = Number((rawMax * 0.12).toFixed(2));
+                const isWet = rawMax > 0 && (thresholdMmH === 0 ? true : rateMmH >= thresholdMmH);
+                return {
+                    timestamp: frame.timestamp,
+                    timestampMs,
+                    minsFromNow: Math.round((timestampMs - nowMs) / 60000),
+                    rawMax,
+                    rateMmH,
+                    isWet
                 };
+            })
+            .filter(slot => Number.isFinite(slot.timestampMs) && slot.timestampMs >= activeStartMs)
+            .sort((a, b) => a.timestampMs - b.timestampMs);
+
+        // Compact 2h timeline for the optional mini intensity sparkline
+        const rainTimeline = slots
+            .filter(slot => slot.timestampMs <= sparklineEndMs)
+            .map(slot => ({
+                mins: Math.max(0, slot.minsFromNow),
+                rateMmH: slot.rateMmH
+            }));
+
+        const firstWetIndex = slots.findIndex(
+            slot => slot.isWet && slot.timestampMs <= triggerLimitMs
+        );
+
+        if (firstWetIndex === -1) {
+            return {
+                hasPrecipitation: false,
+                rainSummary: null,
+                rainTimeline
+            };
+        }
+
+        const firstWet = slots[firstWetIndex];
+        const isOngoing = firstWet.timestampMs <= nowMs || firstWet.minsFromNow <= 0;
+        const startsInMin = isOngoing ? 0 : Math.max(5, Math.round(firstWet.minsFromNow / 5) * 5);
+
+        // Measure the continuous precipitation episode (allowing a single 5-min gap for patchy showers)
+        let lastWetIndex = firstWetIndex;
+        let peakRateMmH = firstWet.rateMmH;
+        let dryStreak = 0;
+
+        for (let i = firstWetIndex + 1; i < slots.length; i++) {
+            if (slots[i].isWet) {
+                lastWetIndex = i;
+                dryStreak = 0;
+                if (slots[i].rateMmH > peakRateMmH) {
+                    peakRateMmH = slots[i].rateMmH;
+                }
+            } else {
+                dryStreak++;
+                if (dryStreak > 1) break;
             }
         }
 
-        return earliestEvent;
+        const episodeSlotCount = (lastWetIndex - firstWetIndex) + 1;
+        const durationMin = episodeSlotCount * RADAR_SLOT_MINUTES;
+        const continuesBeyondForecast = lastWetIndex === slots.length - 1;
+
+        return {
+            hasPrecipitation: true,
+            rainSummary: {
+                isOngoing,
+                startsInMin,
+                durationMin,
+                continuesBeyondForecast,
+                peakRateMmH,
+                firstTimestampMs: firstWet.timestampMs,
+                firstTimestamp: firstWet.timestamp
+            },
+            rainTimeline
+        };
     },
 
     scheduleRetry: function() {
@@ -159,68 +270,57 @@ module.exports = NodeHelper.create({
         }
 
         this.isCheckingWeather = true;
-        const { lat, lon, showIfRainWithin = 120, alwaysVisible = false, rainSearchRadius = 0 } = this.config;
+        const {
+            lat,
+            lon,
+            showIfRainWithin = 120,
+            alwaysVisible = false,
+            rainSearchRadius = 0,
+            minPrecipitation = 0.1
+        } = this.config;
 
         try {
-            this.log("DEBUG", "--- WEATHER CHECK STARTED ---");
+            this.log("DEBUG", "--- RADAR WEATHER CHECK STARTED ---");
 
-            const locations = this.buildScanLocations(lat, lon, rainSearchRadius);
-            const now = new Date();
+            const nowMs = Date.now();
+            const horizonMinutes = Math.max(showIfRainWithin, SPARKLINE_HORIZON_MINUTES);
+            const startIso = new Date(nowMs - RADAR_SLOT_MINUTES * 60000).toISOString();
+            const endIso = new Date(nowMs + horizonMinutes * 60000).toISOString();
 
-            // Subtract 60 minutes so hourly forecasts covering the currently active hour are included.
-            const checkStart = new Date(now.getTime() - 60 * 60000);
-            const limit = new Date(now.getTime() + showIfRainWithin * 60000);
+            const radarFrames = await this.fetchRadarData(lat, lon, rainSearchRadius, startIso, endIso);
+            const analysis = this.analyzeRadarFrames(radarFrames, nowMs, showIfRainWithin, minPrecipitation);
 
-            this.log("DEBUG", `Looking for rain between ${checkStart.toLocaleTimeString()} and ${limit.toLocaleTimeString()}`);
-
-            const startIso = checkStart.toISOString();
-            const endIso = limit.toISOString();
-            const settledResults = await Promise.allSettled(
-                locations.map(loc => this.fetchLocationWeather(loc, startIso, endIso))
-            );
-
-            const responses = [];
-            const errors = [];
-            settledResults.forEach((result, idx) => {
-                if (result.status === "fulfilled") {
-                    responses.push(result.value);
-                } else {
-                    const locName = locations[idx].name;
-                    const errMsg = result.reason?.message || String(result.reason);
-                    errors.push(`[${locName}] ${errMsg}`);
-                    this.log("ERROR", `[${locName}] Weather fetch failed: ${errMsg}`);
-                }
-            });
-
-            if (responses.length === 0) {
-                throw new Error(errors.join("; ") || "All Bright Sky API requests failed.");
+            let precipType = null;
+            if (analysis.hasPrecipitation) {
+                precipType = await this.fetchPrecipitationType(lat, lon, analysis.rainSummary.firstTimestampMs);
             }
 
-            const upcomingEvent = this.findEarliestPrecipitation(responses, checkStart, limit);
+            const shouldShow = alwaysVisible || analysis.hasPrecipitation;
 
-            if (!alwaysVisible) {
-                if (upcomingEvent) {
-                    const upcomingTime = new Date(upcomingEvent.timestamp).toLocaleTimeString();
-                    this.log(
-                        "INFO",
-                        `Precipitation detected nearby at [${upcomingEvent.locationName}] (${upcomingEvent.precipitation} mm, expected at ${upcomingTime}). Radar will be shown.`
-                    );
-                    this.sendSocketNotification("SHOW_RADAR", {
-                        show: true,
-                        precipType: upcomingEvent.condition || "rain"
-                    });
-                } else {
-                    this.log("INFO", "No precipitation expected in the given timeframe or radius. Hiding radar.");
-                    this.sendSocketNotification("SHOW_RADAR", { show: false });
-                }
+            if (analysis.hasPrecipitation) {
+                const { isOngoing, startsInMin, durationMin, peakRateMmH } = analysis.rainSummary;
+                const timingInfo = isOngoing ? `ongoing (~${durationMin} min)` : `in ~${startsInMin} min (~${durationMin} min)`;
+                this.log(
+                    "INFO",
+                    `Precipitation detected (${precipType}, ${timingInfo}, peak ${peakRateMmH} mm/h, threshold ${minPrecipitation} mm/h). Radar will be shown.`
+                );
+            } else if (!alwaysVisible) {
+                this.log(
+                    "INFO",
+                    `No precipitation >= ${minPrecipitation} mm/h expected within ${showIfRainWithin} min (radius ${rainSearchRadius} km). Hiding radar.`
+                );
             } else {
-                this.sendSocketNotification("SHOW_RADAR", {
-                    show: true,
-                    precipType: upcomingEvent ? (upcomingEvent.condition || "rain") : null
-                });
+                this.log("DEBUG", "No precipitation detected, keeping radar visible due to alwaysVisible.");
             }
+
+            this.sendSocketNotification("SHOW_RADAR", {
+                show: shouldShow,
+                precipType,
+                rainSummary: analysis.rainSummary,
+                rainTimeline: analysis.rainTimeline
+            });
         } catch (error) {
-            this.log("ERROR", `Fetch failed: ${error.message}`);
+            this.log("ERROR", `Radar check failed: ${error.message}`);
             this.log("INFO", "Network not ready or API unreachable. Scheduling automatic retry in 30 seconds...");
             this.scheduleRetry();
         } finally {
