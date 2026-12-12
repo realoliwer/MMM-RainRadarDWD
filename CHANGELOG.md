@@ -14,6 +14,9 @@ All notable changes to this project will be documented in this file.
 - Added mirror fine-tuning options `mapOpacity` (default `0.4`), `radarOpacity` (default `0.7`), and `mapTileUrl`.
 - Added `config.schema.json` for MagicMirror² configuration validation and editor/GUI support.
 
+### Changed
+- Streamlined `README.md` configuration by replacing the individual `text*` options in the main example and options table with `language: "auto"`, keeping the legacy `text*` options documented as optional overrides for backwards compatibility.
+
 ### Upgrade Notes (No Breaking Changes)
 - Existing configurations continue to work without changes; no config options from `1.0.x` were removed or renamed.
 - **Automatic translations:** German and English labels are now applied automatically based on MagicMirror's global `language` setting (or the new per-module `language: "de"` / `"en"` option). Any existing `text*` options in your `config.js` still take precedence as custom overrides – or you can remove them to keep your `config.js` much cleaner (`textRainExpected` etc. are only used when `showCountdown: false`).

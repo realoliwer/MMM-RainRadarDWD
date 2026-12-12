@@ -102,19 +102,8 @@ Configuration with all parameters and short explanation (see also table below)
         showRainChart: true,           // Show 2-hour mini precipitation intensity bar chart below the map
         showTimeline: true,            // Show subtle animation progress bar with NOW marker at the top edge (set false to hide)
         
-        // --- Language & Optional Text Overrides ---
+        // --- Language ---
         language: "auto",              // "auto" (uses MagicMirror language), "de", or "en"
-        // Optional: leave omitted/null to use translations/de.json or translations/en.json automatically
-        textPast: null,
-        textNow: null,
-        textForecast: null,
-        textRainExpected: null,
-        textSnowExpected: null,
-        textSleetExpected: null,
-        textHailExpected: null,
-        textLoading: null,
-        textLight: null,
-        textHeavy: null,
         
         // --- System ---
         animationSpeed: 2000,          // Duration of one frame in ms (2000ms recommended for smooth fade)
@@ -157,17 +146,17 @@ Configuration with all parameters and short explanation (see also table below)
 | `showRainChart`| Boolean | `true` | Show the 2-hour mini precipitation intensity sparkline bar chart docked cleanly below the map. |
 | `showTimeline`| Boolean | `true` | Show the subtle animation progress bar with a `NOW` marker at the top edge above the timestamp (`false` hides it). |
 | `language` | String | `"auto"` | Module language. `"auto"` follows your MagicMirror's global `language` setting; set `"de"` or `"en"` to override it just for this module. |
-| `textPast` | String\|null | `null` | Optional override for past radar frames (uses translation file if omitted). |
-| `textNow` | String\|null | `null` | Optional override for the current time frame (uses translation file if omitted). |
-| `textForecast` | String\|null | `null` | Optional override for future forecast frames (uses translation file if omitted). |
-| `textRainExpected`| String\|null | `null` | Optional override appended when `showCountdown` is `false` and rain is detected. |
-| `textSnowExpected`| String\|null | `null` | Optional override appended when `showCountdown` is `false` and snow is detected. |
-| `textSleetExpected`| String\|null | `null` | Optional override appended when `showCountdown` is `false` and sleet is detected. |
-| `textHailExpected`| String\|null | `null` | Optional override appended when `showCountdown` is `false` and hail is detected. |
-| `textLoading` | String\|null | `null` | Optional override for initial loading text (uses translation file if omitted). |
-| `textLight` | String\|null | `null` | Optional override for the lowest value on the legend (uses translation file if omitted). |
-| `textHeavy` | String\|null | `null` | Optional override for the highest value on the legend (uses translation file if omitted). |
 | `logLevel` | String | `"ERROR"` | Terminal output verbosity. Choose `"NONE"`, `"ERROR"`, `"INFO"`, or `"DEBUG"`. |
+
+<details>
+<summary>Optional Text Overrides (Legacy)</summary>
+
+Labels are translated automatically via `translations/de.json` and `translations/en.json`, so manual `text*` entries are no longer needed. Existing `1.0.x` text options still work as optional overrides (`default: null`):
+
+`textPast`, `textNow`, `textForecast`, `textRainExpected`, `textSnowExpected`, `textSleetExpected`, `textHailExpected`, `textLoading`, `textLight`, `textHeavy`
+
+</details>
+
 ## Zoom Levels Reference
 
 OpenLayers uses a logarithmic scale for zoom levels. Depending on your preference, set zoomLevel to:
