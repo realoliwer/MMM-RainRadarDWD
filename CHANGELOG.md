@@ -15,9 +15,9 @@ All notable changes to this project will be documented in this file.
 - Added `config.schema.json` for MagicMirror² configuration validation and editor/GUI support.
 
 ### Upgrade Notes (No Breaking Changes)
-- Existing configurations continue to work without changes; no config options were removed or renamed.
-- **Automatic translations:** German and English labels are now applied automatically based on MagicMirror's global `language` setting (or the new module-level `language: "de"` / `"en"` option). Any custom `text*` options you already set in `config.js` still take precedence as overrides – or you can remove them to keep your `config.js` cleaner.
-- **New default UI features:** `showCountdown`, `showRainChart`, `showTimeline` (all `true`), and `loopEndDelay` (`1500` ms) are active out of the box and can be disabled individually (`false` / `0`) if you prefer the minimal look.
+- Existing configurations continue to work without changes; no config options from `1.0.x` were removed or renamed.
+- **Automatic translations:** German and English labels are now applied automatically based on MagicMirror's global `language` setting (or the new per-module `language: "de"` / `"en"` option). Any existing `text*` options in your `config.js` still take precedence as custom overrides – or you can remove them to keep your `config.js` much cleaner (`textRainExpected` etc. are only used when `showCountdown: false`).
+- **New default UI & docked footer layout:** `showCountdown`, `showRainChart`, `showTimeline` (top progress bar above the timestamp; set `false` to hide), and `loopEndDelay` (`1500` ms) are active out of the box and can be disabled individually. When `showRainChart` is active or `legendPosition` is `"bottom"`, they render in a docked footer (`#rainradar-footer`) below the map inside your configured `height` so the map stays unobstructed (custom CSS targeting `.legend-pos-bottom` should use `.legend-docked` instead; `top`/`left`/`right` remain map overlays).
 - **Sensitivity & radius:** `minPrecipitation` now defaults to `0.1` mm/h (set `0` to trigger on any trace `> 0` as before). `rainSearchRadius` keeps the same `km` unit and now scans the full area around your location (up to `50` km) in a single request.
 
 ## [1.0.2] - 2026-12-11
