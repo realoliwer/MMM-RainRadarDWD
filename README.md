@@ -168,12 +168,12 @@ OpenLayers uses a logarithmic scale for zoom levels. Depending on your preferenc
 
 ## Credits & Attribution
 
-This module relies on several amazing open data sources and open-source projects. By using this module, you agree to their respective terms of use.
+This module relies on several amazing open data sources and open-source projects. By using this module, you agree to their respective terms of use:
 
-Weather & Radar Data: Deutscher Wetterdienst (DWD). Data provided under the Datenlizenz Deutschland - Namensnennung - Version 2.0.
-API Endpoint: Weather condition checks are powered by the open-source Bright Sky API.
-Base Map: Map tiles by FOSSGIS e.V., Data by OpenStreetMap, under ODbL.
-Map Engine: Powered by OpenLayers.
+* **Weather & Radar Data:** Deutscher Wetterdienst (DWD). Data provided under the [Datenlizenz Deutschland – Namensnennung – Version 2.0 (`dl-de/by-2-0`)](https://www.govdata.de/dl-de/by-2-0) (radar imagery is visually softened/filtered via CSS for mirror display).
+* **API Endpoint:** Weather & 5-minute radar queries are powered by the open-source [Bright Sky API](https://brightsky.dev/) (MIT License), serving official DWD Open Data.
+* **Base Map:** Map tiles by [FOSSGIS e.V.](https://www.fossgis.de/) ([CC-BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/)), map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) ([ODbL](https://opendatacommons.org/licenses/odbl/)) — [Report a map issue](https://www.openstreetmap.org/fixthemap). Please respect FOSSGIS fair-use guidelines; you can configure an alternative tile server via `mapTileUrl`.
+* **Map Engine:** Powered by [OpenLayers](https://openlayers.org/) (BSD-2-Clause License).
 
 ## License
 MIT License

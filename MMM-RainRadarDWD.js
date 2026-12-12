@@ -279,14 +279,13 @@
 
         const attributionEl = document.createElement("div");
         attributionEl.className = "rainradar-attribution";
-        attributionEl.appendChild(document.createTextNode("© "));
+        attributionEl.appendChild(document.createTextNode("Radar: DWD · © "));
         const osmLink = document.createElement("a");
         osmLink.href = "https://www.openstreetmap.org/copyright";
         osmLink.target = "_blank";
         osmLink.rel = "noopener noreferrer";
         osmLink.textContent = "OpenStreetMap";
         attributionEl.appendChild(osmLink);
-        attributionEl.appendChild(document.createTextNode(" contributors"));
         mapStage.appendChild(attributionEl);
 
         wrapper.appendChild(mapStage);

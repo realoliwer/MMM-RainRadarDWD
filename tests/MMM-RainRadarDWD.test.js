@@ -199,8 +199,9 @@ describe("MMM-RainRadarDWD.js & metadata", () => {
         assert.ok(footer.children.some(c => c.id === "rainradar-sparkline"));
         assert.ok(footer.children.some(c => c.className === "legend-docked"));
 
-        // Verify Electron-safe OSM link attributes
+        // Verify visible DWD + Electron-safe OSM attribution
         const attribution = stage.children.find(c => c.className === "rainradar-attribution");
+        assert.ok(attribution.children[0].textContent.includes("DWD"));
         const link = attribution.children.find(c => c.tagName === "A");
         assert.equal(link.target, "_blank");
         assert.equal(link.rel, "noopener noreferrer");

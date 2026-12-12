@@ -6,7 +6,8 @@ const BRIGHTSKY_RADAR_URL = "https://api.brightsky.dev/radar";
 const BRIGHTSKY_WEATHER_URL = "https://api.brightsky.dev/weather";
 const USER_AGENT = "MMM-RainRadarDWD/1.1.0 (+https://github.com/realoliwer/MMM-RainRadarDWD)";
 const REQUEST_TIMEOUT_MS = 15000;
-const RETRY_DELAY_MS = 30000;
+const RETRY_BASE_DELAY_MS = 30000;
+const RETRY_MAX_DELAY_MS = 300000;
 const RADAR_SLOT_MINUTES = 5;
 const SPARKLINE_HORIZON_MINUTES = 120;
 const MAX_SEARCH_RADIUS_KM = 50;
@@ -17,11 +18,13 @@ module.exports = NodeHelper.create({
         this.config = null;
         this.updateTimer = null;
         this.retryTimer = null;
+        this.retryAttempts = 0;
         this.isCheckingWeather = false;
     },
 
     stop: function() {
         this.clearTimers();
+        this.retryAttempts = 0;
     },
 
     clearTimers: function() {
@@ -55,6 +58,7 @@ module.exports = NodeHelper.create({
     socketNotificationReceived: function(notification, payload) {
         if (notification === "CONFIG") {
             this.config = payload;
+            this.retryAttempts = 0;
             this.log("INFO", "Configuration received. Starting radar monitor...");
 
             this.clearTimers();
@@ -259,15 +263,23 @@ module.exports = NodeHelper.create({
         };
     },
 
+    getNextRetryDelayMs: function() {
+        return Math.min(RETRY_BASE_DELAY_MS * (2 ** this.retryAttempts), RETRY_MAX_DELAY_MS);
+    },
+
     scheduleRetry: function() {
         if (this.retryTimer) {
             clearTimeout(this.retryTimer);
         }
+        const delayMs = this.getNextRetryDelayMs();
+        this.retryAttempts++;
+        this.log("INFO", `Network not ready or API unreachable. Scheduling automatic retry in ${Math.round(delayMs / 1000)} seconds...`);
+
         this.retryTimer = setTimeout(() => {
             this.retryTimer = null;
             this.log("INFO", "Executing scheduled retry after previous failure...");
             this.checkWeather();
-        }, RETRY_DELAY_MS);
+        }, delayMs);
     },
 
     async checkWeather() {
@@ -324,6 +336,7 @@ module.exports = NodeHelper.create({
                 this.log("DEBUG", "No precipitation detected, keeping radar visible due to alwaysVisible.");
             }
 
+            this.retryAttempts = 0;
             this.sendSocketNotification("SHOW_RADAR", {
                 show: shouldShow,
                 precipType,
@@ -332,7 +345,6 @@ module.exports = NodeHelper.create({
             });
         } catch (error) {
             this.log("ERROR", `Radar check failed: ${error.message}`);
-            this.log("INFO", "Network not ready or API unreachable. Scheduling automatic retry in 30 seconds...");
             this.scheduleRetry();
         } finally {
             this.isCheckingWeather = false;

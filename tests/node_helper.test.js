@@ -239,7 +239,7 @@ describe("node_helper.js", () => {
         assert.equal(p.rainSummary, null);
     });
 
-    it("logs errors, schedules automatic 30s retry on /radar failure, and guards against overlapping runs", async () => {
+    it("logs errors, uses exponential retry backoff on /radar failure, and guards against overlapping runs", async () => {
         let fetchCount = 0;
         let resolvePending;
         const pendingPromise = new Promise((resolve) => { resolvePending = resolve; });
@@ -260,6 +260,8 @@ describe("node_helper.js", () => {
             logLevel: "ERROR"
         };
 
+        assert.equal(helper.getNextRetryDelayMs(), 30000);
+
         const firstRun = helper.checkWeather();
         // Second call while first is still in-flight must be ignored by isCheckingWeather guard
         await helper.checkWeather();
@@ -271,6 +273,17 @@ describe("node_helper.js", () => {
         assert.equal(notifications.length, 0);
         assert.ok(logs.some(([lvl, msg]) => lvl === "ERROR" && msg.includes("Radar check failed")));
         assert.notEqual(helper.retryTimer, null);
+        assert.equal(helper.retryAttempts, 1);
+        assert.equal(helper.getNextRetryDelayMs(), 60000);
+
+        // Verify backoff caps cleanly at 300s (5 min)
+        helper.retryAttempts = 10;
+        assert.equal(helper.getNextRetryDelayMs(), 300000);
+
+        // Verify backoff resets to 0 on a successful check
+        global.fetch = async () => ({ ok: true, json: async () => ({ radar: [] }) });
+        await helper.checkWeather();
+        assert.equal(helper.retryAttempts, 0);
 
         helper.stop();
         assert.equal(helper.retryTimer, null);

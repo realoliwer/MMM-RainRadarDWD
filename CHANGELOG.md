@@ -17,7 +17,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 - Streamlined `README.md` configuration by replacing the individual `text*` options in the main example and options table with `language: "auto"`, keeping the legacy `text*` options documented as optional overrides for backwards compatibility.
-- Aligned with MagicMirror², Node.js, and Electron best practices: wrapped `MMM-RainRadarDWD.js` in an IIFE to prevent global scope collisions, added `requiresVersion: "2.25.0"`, switched `node_helper.js` to MagicMirror's native `logger` (`require("logger")`) and added a `User-Agent` header on Bright Sky requests, hardened the OSM attribution link for touchscreen/kiosk Electron mirrors, and updated `engines.node` to `>=20.18.1`.
+- Aligned with MagicMirror², Node.js, Electron, and API fair-use/license best practices: wrapped `MMM-RainRadarDWD.js` in an IIFE to prevent global scope collisions, added `requiresVersion: "2.25.0"`, switched `node_helper.js` to MagicMirror's native `logger` (`require("logger")`), added a `User-Agent` header and exponential retry backoff (30s → max 5 min) for Bright Sky requests, added visible `Radar: DWD` attribution on the map and full license links (`dl-de/by-2-0`, `ODbL`, `CC-BY-SA 2.0`, `fixthemap`, `BSD-2-Clause`) in `README.md`, hardened the attribution overlay for touchscreen/kiosk Electron mirrors, and updated `engines.node` to `>=20.18.1`.
 
 ### Upgrade Notes (No Breaking Changes)
 - Existing configurations continue to work without changes; no config options from `1.0.x` were removed or renamed.
