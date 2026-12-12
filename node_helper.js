@@ -101,7 +101,10 @@ module.exports = NodeHelper.create({
             throw new Error(`Radar API status ${res.status}`);
         }
         const data = await res.json();
-        return Array.isArray(data.radar) ? data.radar : [];
+        return {
+            frames: Array.isArray(data.radar) ? data.radar : [],
+            latlonPosition: data.latlon_position || null
+        };
     },
 
     /**
@@ -174,47 +177,82 @@ module.exports = NodeHelper.create({
     },
 
     /**
-     * Evaluates Bright Sky /radar frames against minPrecipitation (mm/h) and showIfRainWithin (min).
-     * Returns visibility trigger, countdown summary (start/duration/peak), and 2h sparkline points.
+     * Extracts the raw precipitation value (0.01 mm / 5 min) for the exact center location
+     * using Bright Sky's latlon_position sub-pixel coordinates (falling back to grid center).
      */
-    analyzeRadarFrames: function(radarFrames, nowMs, showIfRainWithin, minPrecipitation) {
+    getCenterGridValue: function(grid, latlonPosition) {
+        if (!Array.isArray(grid) || grid.length === 0) return 0;
+        const rows = grid.length;
+        const fallbackRow = Math.floor(rows / 2);
+        const rawRow = typeof latlonPosition?.y === "number" && Number.isFinite(latlonPosition.y)
+            ? Math.round(latlonPosition.y)
+            : fallbackRow;
+        const rowIdx = Math.max(0, Math.min(rawRow, rows - 1));
+
+        const row = grid[rowIdx];
+        if (!Array.isArray(row) || row.length === 0) return 0;
+        const cols = row.length;
+        const fallbackCol = Math.floor(cols / 2);
+        const rawCol = typeof latlonPosition?.x === "number" && Number.isFinite(latlonPosition.x)
+            ? Math.round(latlonPosition.x)
+            : fallbackCol;
+        const colIdx = Math.max(0, Math.min(rawCol, cols - 1));
+
+        const val = row[colIdx];
+        return typeof val === "number" && val > 0 ? val : 0;
+    },
+
+    /**
+     * Evaluates Bright Sky /radar frames against minPrecipitation (mm/h) and showIfRainWithin (min).
+     * - Visibility trigger uses the full rainSearchRadius grid (so nearby storms pop up the map).
+     * - Sparkline timeline & primary countdown use the exact center cell (your actual location).
+     * - If rain is only detected within the radius (center stays dry), rainSummary sets isNearbyOnly: true.
+     */
+    analyzeRadarFrames: function(radarFrames, nowMs, showIfRainWithin, minPrecipitation, latlonPosition = null) {
         const thresholdMmH = Math.max(0, Number(minPrecipitation) || 0);
         const triggerLimitMs = nowMs + showIfRainWithin * 60000;
         const activeStartMs = nowMs - RADAR_SLOT_MINUTES * 60000;
         const sparklineEndMs = nowMs + SPARKLINE_HORIZON_MINUTES * 60000;
 
+        const isAboveThreshold = (raw, rateMmH) => raw > 0 && (thresholdMmH === 0 ? true : rateMmH >= thresholdMmH);
+
         const slots = radarFrames
             .map(frame => {
                 const timestampMs = new Date(frame.timestamp).getTime();
-                const rawMax = this.getMaxGridValue(frame.precipitation_5);
+                const centerRaw = this.getCenterGridValue(frame.precipitation_5, latlonPosition);
+                const areaRaw = this.getMaxGridValue(frame.precipitation_5);
                 // 0.01 mm per 5 min * 12 = mm/h
-                const rateMmH = Number((rawMax * 0.12).toFixed(2));
-                const isWet = rawMax > 0 && (thresholdMmH === 0 ? true : rateMmH >= thresholdMmH);
+                const centerRateMmH = Number((centerRaw * 0.12).toFixed(2));
+                const areaRateMmH = Number((areaRaw * 0.12).toFixed(2));
                 return {
                     timestamp: frame.timestamp,
                     timestampMs,
                     minsFromNow: Math.round((timestampMs - nowMs) / 60000),
-                    rawMax,
-                    rateMmH,
-                    isWet
+                    centerRateMmH,
+                    areaRateMmH,
+                    isCenterWet: isAboveThreshold(centerRaw, centerRateMmH),
+                    isAreaWet: isAboveThreshold(areaRaw, areaRateMmH)
                 };
             })
             .filter(slot => Number.isFinite(slot.timestampMs) && slot.timestampMs >= activeStartMs)
             .sort((a, b) => a.timestampMs - b.timestampMs);
 
-        // Compact 2h timeline for the optional mini intensity sparkline
+        // Compact 2h sparkline timeline strictly for the user's exact location (center cell)
         const rainTimeline = slots
             .filter(slot => slot.timestampMs <= sparklineEndMs)
             .map(slot => ({
                 mins: Math.max(0, slot.minsFromNow),
-                rateMmH: slot.rateMmH
+                rateMmH: slot.centerRateMmH
             }));
 
-        const firstWetIndex = slots.findIndex(
-            slot => slot.isWet && slot.timestampMs <= triggerLimitMs
+        const firstCenterWetIndex = slots.findIndex(
+            slot => slot.isCenterWet && slot.timestampMs <= triggerLimitMs
+        );
+        const firstAreaWetIndex = slots.findIndex(
+            slot => slot.isAreaWet && slot.timestampMs <= triggerLimitMs
         );
 
-        if (firstWetIndex === -1) {
+        if (firstAreaWetIndex === -1) {
             return {
                 hasPrecipitation: false,
                 rainSummary: null,
@@ -222,21 +260,44 @@ module.exports = NodeHelper.create({
             };
         }
 
-        const firstWet = slots[firstWetIndex];
+        // Precipitation only detected within rainSearchRadius, while exact center stays dry
+        if (firstCenterWetIndex === -1) {
+            const firstAreaWet = slots[firstAreaWetIndex];
+            const peakAreaRateMmH = slots
+                .filter(slot => slot.isAreaWet && slot.timestampMs <= triggerLimitMs)
+                .reduce((max, slot) => Math.max(max, slot.areaRateMmH), firstAreaWet.areaRateMmH);
+
+            return {
+                hasPrecipitation: true,
+                rainSummary: {
+                    isNearbyOnly: true,
+                    isOngoing: firstAreaWet.timestampMs <= nowMs || firstAreaWet.minsFromNow <= 0,
+                    startsInMin: Math.max(0, Math.round(firstAreaWet.minsFromNow / 5) * 5),
+                    durationMin: 0,
+                    continuesBeyondForecast: false,
+                    peakRateMmH: peakAreaRateMmH,
+                    firstTimestampMs: firstAreaWet.timestampMs,
+                    firstTimestamp: firstAreaWet.timestamp
+                },
+                rainTimeline
+            };
+        }
+
+        const firstWet = slots[firstCenterWetIndex];
         const isOngoing = firstWet.timestampMs <= nowMs || firstWet.minsFromNow <= 0;
         const startsInMin = isOngoing ? 0 : Math.max(5, Math.round(firstWet.minsFromNow / 5) * 5);
 
-        // Measure the continuous precipitation episode (allowing a single 5-min gap for patchy showers)
-        let lastWetIndex = firstWetIndex;
-        let peakRateMmH = firstWet.rateMmH;
+        // Measure the continuous precipitation episode at the exact location (allowing one 5-min gap)
+        let lastWetIndex = firstCenterWetIndex;
+        let peakRateMmH = firstWet.centerRateMmH;
         let dryStreak = 0;
 
-        for (let i = firstWetIndex + 1; i < slots.length; i++) {
-            if (slots[i].isWet) {
+        for (let i = firstCenterWetIndex + 1; i < slots.length; i++) {
+            if (slots[i].isCenterWet) {
                 lastWetIndex = i;
                 dryStreak = 0;
-                if (slots[i].rateMmH > peakRateMmH) {
-                    peakRateMmH = slots[i].rateMmH;
+                if (slots[i].centerRateMmH > peakRateMmH) {
+                    peakRateMmH = slots[i].centerRateMmH;
                 }
             } else {
                 dryStreak++;
@@ -244,13 +305,14 @@ module.exports = NodeHelper.create({
             }
         }
 
-        const episodeSlotCount = (lastWetIndex - firstWetIndex) + 1;
+        const episodeSlotCount = (lastWetIndex - firstCenterWetIndex) + 1;
         const durationMin = episodeSlotCount * RADAR_SLOT_MINUTES;
         const continuesBeyondForecast = lastWetIndex === slots.length - 1;
 
         return {
             hasPrecipitation: true,
             rainSummary: {
+                isNearbyOnly: false,
                 isOngoing,
                 startsInMin,
                 durationMin,
@@ -310,8 +372,8 @@ module.exports = NodeHelper.create({
             const startIso = new Date(nowMs - RADAR_SLOT_MINUTES * 60000).toISOString();
             const endIso = new Date(nowMs + horizonMinutes * 60000).toISOString();
 
-            const radarFrames = await this.fetchRadarData(lat, lon, rainSearchRadius, startIso, endIso);
-            const analysis = this.analyzeRadarFrames(radarFrames, nowMs, showIfRainWithin, minPrecipitation);
+            const { frames: radarFrames, latlonPosition } = await this.fetchRadarData(lat, lon, rainSearchRadius, startIso, endIso);
+            const analysis = this.analyzeRadarFrames(radarFrames, nowMs, showIfRainWithin, minPrecipitation, latlonPosition);
 
             let precipType = null;
             if (analysis.hasPrecipitation) {
@@ -321,8 +383,10 @@ module.exports = NodeHelper.create({
             const shouldShow = alwaysVisible || analysis.hasPrecipitation;
 
             if (analysis.hasPrecipitation) {
-                const { isOngoing, startsInMin, durationMin, peakRateMmH } = analysis.rainSummary;
-                const timingInfo = isOngoing ? `ongoing (~${durationMin} min)` : `in ~${startsInMin} min (~${durationMin} min)`;
+                const { isNearbyOnly, isOngoing, startsInMin, durationMin, peakRateMmH } = analysis.rainSummary;
+                const timingInfo = isNearbyOnly
+                    ? `nearby within ${rainSearchRadius} km`
+                    : (isOngoing ? `ongoing (~${durationMin} min)` : `in ~${startsInMin} min (~${durationMin} min)`);
                 this.log(
                     "INFO",
                     `Precipitation detected (${precipType}, ${timingInfo}, peak ${peakRateMmH} mm/h, threshold ${minPrecipitation} mm/h). Radar will be shown.`

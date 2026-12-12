@@ -230,9 +230,16 @@ describe("MMM-RainRadarDWD.js & metadata", () => {
         assert.equal(mod.t("FORECAST", null, "textForecast"), "Mein Text");
         assert.equal(mod.t("PAST", null, "textPast"), "Vergangenheit");
 
+        // Verify nearby-only countdown text in German and English
+        mod.config.rainSearchRadius = 5;
+        mod.rainSummary = { isNearbyOnly: true, isOngoing: true, startsInMin: 0, durationMin: 0, continuesBeyondForecast: false };
+        assert.equal(mod.formatCountdownText(), "Regen in der Nähe (≤5 km)");
+
         // Switch back to auto (English mirror)
         mod.config.language = "auto";
         await mod.loadCustomTranslations();
+        assert.equal(mod.formatCountdownText(), "Rain nearby (≤5 km)");
+        mod.rainSummary = { isNearbyOnly: false, isOngoing: true, startsInMin: 0, durationMin: 35, continuesBeyondForecast: false };
         assert.equal(mod.formatCountdownText(), "Rain now (~35 Min)");
     });
 

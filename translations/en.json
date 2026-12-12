@@ -12,6 +12,7 @@
   "PRECIP_HAIL": "Hail",
   "COUNTDOWN_NOW": "{precip} now ({duration} Min)",
   "COUNTDOWN_UPCOMING": "{precip} in ~{minutes} Min ({duration} Min)",
+  "COUNTDOWN_NEARBY": "{precip} nearby (≤{radius} km)",
   "LOADING": "Loading data...",
   "LIGHT": "Light",
   "HEAVY": "Heavy",

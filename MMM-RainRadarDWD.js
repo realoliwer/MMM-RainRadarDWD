@@ -28,6 +28,7 @@
         PRECIP_HAIL: "Hail",
         COUNTDOWN_NOW: "{precip} now ({duration} Min)",
         COUNTDOWN_UPCOMING: "{precip} in ~{minutes} Min ({duration} Min)",
+        COUNTDOWN_NEARBY: "{precip} nearby (≤{radius} km)",
         LOADING: "Loading data...",
         LIGHT: "Light",
         HEAVY: "Heavy",
@@ -829,9 +830,13 @@
         if (!this.config.showCountdown || !this.rainSummary) return "";
 
         const precip = this.getPrecipNoun();
-        const { isOngoing, startsInMin, durationMin, continuesBeyondForecast } = this.rainSummary;
-        const duration = `${continuesBeyondForecast ? ">" : "~"}${durationMin}`;
+        const { isNearbyOnly, isOngoing, startsInMin, durationMin, continuesBeyondForecast } = this.rainSummary;
 
+        if (isNearbyOnly) {
+            return this.t("COUNTDOWN_NEARBY", { precip, radius: this.config.rainSearchRadius });
+        }
+
+        const duration = `${continuesBeyondForecast ? ">" : "~"}${durationMin}`;
         if (isOngoing) {
             return this.t("COUNTDOWN_NOW", { precip, duration });
         }

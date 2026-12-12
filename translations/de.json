@@ -12,6 +12,7 @@
   "PRECIP_HAIL": "Hagel",
   "COUNTDOWN_NOW": "{precip} aktuell ({duration} Min)",
   "COUNTDOWN_UPCOMING": "{precip} in ~{minutes} Min ({duration} Min)",
+  "COUNTDOWN_NEARBY": "{precip} in der Nähe (≤{radius} km)",
   "LOADING": "Lade Daten...",
   "LIGHT": "Leicht",
   "HEAVY": "Stark",

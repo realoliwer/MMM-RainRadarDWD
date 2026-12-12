@@ -122,7 +122,7 @@ Configuration with all parameters and short explanation (see also table below)
 | `lon` | Number | `9.9937` | Longitude of your location. |
 | `alwaysVisible` | Boolean | `false` | If `true`, the map is always shown (without a precipitation-expected label if no precipitation is detected). If `false`, it acts smartly and only shows up when precipitation is detected. |
 | `showIfRainWithin`| Number | `120` | If `alwaysVisible` is `false`, the module checks if precipitation is expected within this amount of minutes using 5-minute DWD radar data. |
-| `rainSearchRadius`| Number | `0` | Area scan radius in km around your location (`0` checks the exact 1×1 km DWD radar cell; up to `50` km scanned in a single `/radar` request). |
+| `rainSearchRadius`| Number | `0` | Area scan radius in km around your location (`0` checks the exact 1×1 km DWD radar cell; up to `50` km in a single `/radar` request) used to trigger map visibility when storms pass nearby. The 2-hour sparkline and countdown still reflect your exact location (showing `Rain nearby (≤X km)` if only the surrounding radius is affected). |
 | `minPrecipitation`| Number | `0.1` | Minimum precipitation rate in `mm/h` required to trigger the radar (e.g., `0.1` for light rain, `0.5` to ignore drizzle, `0` for any detection). |
 | `timePast` | Number | `60` | How many minutes into the past the radar should show. Max: 120. |
 | `timeFuture` | Number | `120` | How many minutes into the future the forecast should show. Max: 120. |
@@ -143,7 +143,7 @@ Configuration with all parameters and short explanation (see also table below)
 | `showLegend` | Boolean | `true` | Show the custom CSS color scale (renders as a compact docked bar below the map when `legendPosition` is `"bottom"`). |
 | `legendPosition`| String | `"bottom"`| Position of the legend. Options: `"top"`, `"bottom"` (docked below map), `"left"`, `"right"`. |
 | `showCountdown`| Boolean | `true` | Show the real-time start/duration countdown (e.g. `Rain in ~15 Min (~40 Min)`) below the frame timestamp. |
-| `showRainChart`| Boolean | `true` | Show the 2-hour mini precipitation intensity sparkline bar chart docked cleanly below the map. |
+| `showRainChart`| Boolean | `true` | Show the 2-hour mini precipitation intensity sparkline bar chart for your exact location docked cleanly below the map. |
 | `showTimeline`| Boolean | `true` | Show the subtle animation progress bar with a `NOW` marker at the top edge above the timestamp (`false` hides it). |
 | `language` | String | `"auto"` | Module language. `"auto"` follows your MagicMirror's global `language` setting; set `"de"` or `"en"` to override it just for this module. |
 | `logLevel` | String | `"ERROR"` | Terminal output verbosity. Choose `"NONE"`, `"ERROR"`, `"INFO"`, or `"DEBUG"`. |

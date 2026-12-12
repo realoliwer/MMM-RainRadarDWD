@@ -59,10 +59,14 @@ describe("node_helper.js", () => {
         global.fetch = origFetch;
     });
 
-    function makeSlot(nowMs, minsOffset, rawVal) {
+    function makeSlot(nowMs, minsOffset, centerVal, edgeVal = 0) {
         return {
             timestamp: new Date(nowMs + minsOffset * 60000).toISOString(),
-            precipitation_5: [[0, 0], [0, rawVal]]
+            precipitation_5: [
+                [edgeVal, 0, 0],
+                [0, centerVal, 0],
+                [0, 0, 0]
+            ]
         };
     }
 
@@ -169,11 +173,56 @@ describe("node_helper.js", () => {
         const p = notifications[0].payload;
         assert.equal(p.show, true);
         assert.equal(p.precipType, "snow");
+        assert.equal(p.rainSummary.isNearbyOnly, false);
         assert.equal(p.rainSummary.isOngoing, false);
         assert.equal(p.rainSummary.startsInMin, 15);
         assert.equal(p.rainSummary.durationMin, 20);
         assert.equal(p.rainSummary.continuesBeyondForecast, false);
         assert.equal(p.rainSummary.peakRateMmH, 1.2);
+    });
+
+    it("triggers map with isNearbyOnly when rain is only in rainSearchRadius while keeping center sparkline dry", async () => {
+        const nowMs = Date.now();
+        global.fetch = async (url) => {
+            if (url.includes("/radar")) {
+                return {
+                    ok: true,
+                    json: async () => ({
+                        latlon_position: { x: 1.0, y: 1.0 },
+                        radar: [
+                            makeSlot(nowMs, 0, 0, 15),  // 1.8 mm/h at edge, 0 at center!
+                            makeSlot(nowMs, 5, 0, 20),  // 2.4 mm/h at edge, 0 at center!
+                            makeSlot(nowMs, 10, 0, 0)
+                        ]
+                    })
+                };
+            }
+            return {
+                ok: true,
+                json: async () => ({
+                    weather: [{ timestamp: new Date(nowMs).toISOString(), condition: "rain" }]
+                })
+            };
+        };
+
+        helper.config = {
+            lat: 53.5511,
+            lon: 9.9937,
+            showIfRainWithin: 120,
+            alwaysVisible: false,
+            rainSearchRadius: 5,
+            minPrecipitation: 0.1,
+            logLevel: "NONE"
+        };
+
+        await helper.checkWeather();
+
+        const p = notifications[0].payload;
+        assert.equal(p.show, true);
+        assert.equal(p.precipType, "rain");
+        assert.equal(p.rainSummary.isNearbyOnly, true);
+        // Sparkline reflects exact center location -> all dry (0 mm/h)!
+        assert.deepEqual(p.rainTimeline.map(slot => slot.rateMmH), [0, 0, 0]);
     });
 
     it("detects ongoing precipitation continuing beyond forecast and falls back to rain if /weather fails", async () => {
