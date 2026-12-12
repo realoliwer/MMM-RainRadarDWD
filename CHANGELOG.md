@@ -7,9 +7,9 @@ All notable changes to this project will be documented in this file.
 ### Added
 - Switched smart visibility detection to the Bright Sky `/radar` endpoint (official DWD 5-minute 1×1 km RV radar grid) for single-request area scanning via `rainSearchRadius`, querying `/weather` only when precipitation is detected to determine the precipitation type (`rain`/`snow`/`sleet`/`hail`).
 - Added real precipitation countdown banner (`showCountdown`, e.g., `Rain in ~15 Min (~40 Min)` or `Rain now (~35 Min)`) with customizable text options (`textPrecipRain`, `textPrecipSnow`, `textPrecipSleet`, `textPrecipHail`, `textIn`, `textMin`, `textNowShort`).
-- Added optional 2-hour mini precipitation intensity sparkline (`showRainChart`) color-matched to the DWD radar scale.
+- Added optional 2-hour mini precipitation intensity sparkline (`showRainChart`) docked cleanly below the map together with a compact single-row bottom legend (`legendPosition: "bottom"`), keeping the map unobstructed.
 - Added configurable minimum precipitation threshold `minPrecipitation` (in `mm/h`, default `0.1`) to filter out negligible drizzle.
-- Added configurable pause at the end of each animation loop (`loopEndDelay`, default `1500` ms) and a subtle timeline progress bar with a `NOW` marker (`showTimeline`).
+- Added configurable pause at the end of each animation loop (`loopEndDelay`, default `1500` ms) and a subtle timeline progress bar with a `NOW` marker at the top edge above the timestamp (`showTimeline`, can be disabled with `false`).
 - Added mirror fine-tuning options `mapOpacity` (default `0.4`), `radarOpacity` (default `0.7`), and `mapTileUrl`.
 - Added `config.schema.json` for MagicMirror² configuration validation and editor/GUI support.
 

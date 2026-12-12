@@ -128,30 +128,32 @@ Module.register("MMM-RainRadarDWD", {
 
         const hasChart = Boolean(this.config.showRainChart && this.rainTimeline.length > 0);
         const hasCountdown = Boolean(this.config.showCountdown && this.rainSummary);
+        const legendPos = this.getValidLegendPosition();
+        const hasDockedLegend = Boolean(this.config.showLegend && legendPos === "bottom");
+
         if (hasChart) wrapper.classList.add("has-rain-chart");
         if (this.config.showTimeline) wrapper.classList.add("has-timeline");
         if (hasCountdown) wrapper.classList.add("has-countdown");
 
+        // Map stage keeps OpenLayers, marker, top HUD, and side/top overlays centered accurately.
+        const mapStage = document.createElement("div");
+        mapStage.id = "rainradar-map-stage";
+
         const mapEl = document.createElement("div");
         mapEl.id = "rainradar-map";
-        wrapper.appendChild(mapEl);
+        mapStage.appendChild(mapEl);
+
+        if (this.config.showTimeline) {
+            mapStage.appendChild(this.buildTimelineElement());
+        }
 
         const timeEl = document.createElement("div");
         timeEl.id = "rainradar-time";
         timeEl.textContent = this.config.textLoading;
-        wrapper.appendChild(timeEl);
+        mapStage.appendChild(timeEl);
 
-        if (this.config.showLegend) {
-            wrapper.appendChild(this.buildLegendElement());
-        }
-
-        if (this.config.showRainChart) {
-            const chartEl = this.buildRainChartElement();
-            wrapper.appendChild(chartEl);
-        }
-
-        if (this.config.showTimeline) {
-            wrapper.appendChild(this.buildTimelineElement());
+        if (this.config.showLegend && !hasDockedLegend) {
+            mapStage.appendChild(this.buildLegendElement(false));
         }
 
         const markerEl = document.createElement("div");
@@ -160,7 +162,7 @@ Module.register("MMM-RainRadarDWD", {
         const iconEl = document.createElement("i");
         iconEl.className = `fas ${this.config.markerSymbol}`;
         markerEl.appendChild(iconEl);
-        wrapper.appendChild(markerEl);
+        mapStage.appendChild(markerEl);
 
         const attributionEl = document.createElement("div");
         attributionEl.className = "rainradar-attribution";
@@ -170,18 +172,56 @@ Module.register("MMM-RainRadarDWD", {
         osmLink.textContent = "OpenStreetMap";
         attributionEl.appendChild(osmLink);
         attributionEl.appendChild(document.createTextNode(" contributors"));
-        wrapper.appendChild(attributionEl);
+        mapStage.appendChild(attributionEl);
+
+        wrapper.appendChild(mapStage);
+
+        // Option A: Outside footer below the map for 2h sparkline and bottom legend.
+        const footerEl = document.createElement("div");
+        footerEl.id = "rainradar-footer";
+        if (this.config.showRainChart) {
+            footerEl.appendChild(this.buildRainChartElement());
+        }
+        if (hasDockedLegend) {
+            footerEl.appendChild(this.buildLegendElement(true));
+        }
+        footerEl.style.display = (hasChart || hasDockedLegend) ? "flex" : "none";
+        wrapper.appendChild(footerEl);
 
         return wrapper;
     },
 
-    buildLegendElement: function() {
+    getValidLegendPosition: function() {
         const validPositions = ["top", "bottom", "left", "right"];
-        const pos = validPositions.includes(this.config.legendPosition) ? this.config.legendPosition : "bottom";
-        const orientationClass = (pos === "top" || pos === "bottom") ? "legend-horizontal" : "legend-vertical";
+        return validPositions.includes(this.config.legendPosition) ? this.config.legendPosition : "bottom";
+    },
 
+    buildLegendElement: function(docked) {
         const legendEl = document.createElement("div");
         legendEl.id = "rainradar-custom-legend";
+
+        if (docked) {
+            legendEl.className = "legend-docked";
+
+            const lightLabel = document.createElement("span");
+            lightLabel.className = "legend-docked-label";
+            lightLabel.textContent = this.config.textLight;
+
+            const barEl = document.createElement("div");
+            barEl.className = "legend-bar";
+
+            const heavyLabel = document.createElement("span");
+            heavyLabel.className = "legend-docked-label";
+            heavyLabel.textContent = this.config.textHeavy;
+
+            legendEl.appendChild(lightLabel);
+            legendEl.appendChild(barEl);
+            legendEl.appendChild(heavyLabel);
+            return legendEl;
+        }
+
+        const pos = this.getValidLegendPosition();
+        const orientationClass = (pos === "top" || pos === "bottom") ? "legend-horizontal" : "legend-vertical";
         legendEl.className = `${orientationClass} legend-pos-${pos}`;
 
         const barEl = document.createElement("div");
@@ -269,13 +309,18 @@ Module.register("MMM-RainRadarDWD", {
     updateRainChart: function() {
         const wrapper = document.getElementById("rainradar-wrapper");
         const chartEl = document.getElementById("rainradar-sparkline");
+        const footerEl = document.getElementById("rainradar-footer");
         const hasChart = Boolean(this.config.showRainChart && this.rainTimeline.length > 0);
+        const hasDockedLegend = Boolean(this.config.showLegend && this.getValidLegendPosition() === "bottom");
 
         if (wrapper) {
             wrapper.classList.toggle("has-rain-chart", hasChart);
         }
         if (chartEl) {
             this.populateRainChart(chartEl);
+        }
+        if (footerEl) {
+            footerEl.style.display = (hasChart || hasDockedLegend) ? "flex" : "none";
         }
     },
 

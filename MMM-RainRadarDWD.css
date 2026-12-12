@@ -1,9 +1,21 @@
-/* Container styling to keep the map bounded and visually clean */
+/* Container styling to keep the map and docked footer visually clean */
 #rainradar-wrapper {
     position: relative;
+    display: flex;
+    flex-direction: column;
     border-radius: 10px;
     overflow: hidden;
     box-sizing: border-box;
+    background-color: #000;
+}
+
+/* Map stage holding the canvas, marker, and top overlays */
+#rainradar-map-stage {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    overflow: hidden;
 }
 
 /* Map canvas container */
@@ -28,6 +40,10 @@
     font-family: Arial, sans-serif;
 }
 
+#rainradar-wrapper.has-timeline #rainradar-time {
+    top: 8px;
+}
+
 .rainradar-tag {
     font-weight: bold;
     margin-right: 5px;
@@ -48,10 +64,6 @@
     font-size: 9px;
     color: #666;
     z-index: 10;
-}
-
-#rainradar-wrapper.has-timeline .rainradar-attribution {
-    bottom: 6px;
 }
 
 .rainradar-attribution a {
@@ -141,30 +153,58 @@
     font-weight: bold;
 }
 
-/* Legend Anchoring */
-.legend-pos-bottom { bottom: 16px; }
-.legend-pos-top { top: 40px; }
+/* Legend Anchoring (when rendered as map overlay: top, left, right) */
+.legend-pos-top { top: 44px; }
 .legend-pos-left { left: 10px; }
 .legend-pos-right { right: 10px; }
 
 #rainradar-wrapper.has-countdown .legend-pos-top {
-    top: 54px;
+    top: 58px;
 }
 
-#rainradar-wrapper.has-rain-chart .legend-pos-bottom {
-    bottom: 64px;
+/* --- Docked Outside Footer (Sparkline + Compact Bottom Legend) --- */
+#rainradar-footer {
+    flex-shrink: 0;
+    background: #000;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    padding: 6px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    box-sizing: border-box;
+}
+
+/* Compact single-row legend when docked inside the footer */
+#rainradar-custom-legend.legend-docked {
+    position: static;
+    background: transparent;
+    padding: 0;
+    border-radius: 0;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    text-shadow: none;
+}
+
+#rainradar-custom-legend.legend-docked .legend-bar {
+    flex: 1;
+    height: 5px;
+    background: linear-gradient(to right, #00ffff, #00ff00, #ffff00, #ffaa00, #ff0000, #ff00ff);
+    border-radius: 3px;
+}
+
+.legend-docked-label {
+    font-size: 10px;
+    font-weight: bold;
+    color: #ccc;
+    line-height: 1;
 }
 
 /* --- 2-Hour Mini Precipitation Intensity Sparkline --- */
 #rainradar-sparkline {
-    position: absolute;
-    left: 10px;
-    right: 10px;
-    bottom: 18px;
-    z-index: 11;
-    background: rgba(0, 0, 0, 0.72);
-    border-radius: 6px;
-    padding: 4px 6px 2px 6px;
+    width: 100%;
     display: flex;
     flex-direction: column;
     box-sizing: border-box;
@@ -201,12 +241,12 @@
     line-height: 1;
 }
 
-/* --- Subtle Animation Timeline Progress Bar --- */
+/* --- Subtle Animation Timeline Progress Bar (Top Edge, above timestamp) --- */
 #rainradar-timeline {
     position: absolute;
     left: 0;
     right: 0;
-    bottom: 0;
+    top: 0;
     height: 4px;
     background: rgba(255, 255, 255, 0.18);
     z-index: 15;
@@ -222,7 +262,7 @@
 
 .timeline-now-marker {
     position: absolute;
-    top: -3px;
+    top: 0;
     width: 2px;
     height: 7px;
     background: #ffff00;

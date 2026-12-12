@@ -9,10 +9,10 @@ To keep your mirror clean, the module acts smartly: It stays completely hidden d
 
 ## Features
 * **Smart Visibility (5-Minute Radar Precision):** Uses Bright Sky's `/radar` endpoint (exact DWD 1×1 km 5-minute RV data) to detect precipitation within your configured radius in a single request – 100% synchronized with the clouds shown on the map.
-* **Real Rain Countdown & Intensity Sparkline:** Displays when precipitation starts and how long it is expected to last (e.g., `Rain in ~15 Min (~40 Min)`), plus an optional 2-hour intensity bar chart.
+* **Real Rain Countdown & Intensity Sparkline:** Displays when precipitation starts and how long it is expected to last (e.g., `Rain in ~15 Min (~40 Min)`), plus an optional 2-hour intensity bar chart docked cleanly below the map so no map area is covered.
 * **Precipitation Detection:** Automatically determines whether to expect rain, snow, sleet, or hail via Bright Sky `/weather` (only queried when precipitation is actually detected).
 * **Official Data:** Uses DWD WMS `dwd:Niederschlagsradar` for up to 2 hours of past measurements and 2 hours of future forecasting (Nowcast).
-* **Mirror-Ready Display:** Includes a subtle timeline progress bar with a `NOW` marker, configurable pause at the end of the loop, and opacity/tile fine-tuning for two-way mirrors.
+* **Mirror-Ready Display:** Includes a subtle timeline progress bar with a `NOW` marker right at the top edge above the timestamp (can be turned off via `showTimeline: false`), configurable pause at the end of the loop, and opacity/tile fine-tuning for two-way mirrors.
 * **Resource Friendly:** Automatically pauses animations and background updates when hidden or suspended (e.g., in page carousels), and cleans up map resources when not needed.
 
   
@@ -95,11 +95,11 @@ Configuration with all parameters and short explanation (see also table below)
         markerColor: "#ff0000",        // Color of the center marker
         
         // --- Overlays & Legend ---
-        showLegend: true,              // Show the custom CSS color scale
+        showLegend: true,              // Show the custom CSS color scale (docks compactly below map when "bottom")
         legendPosition: "bottom",      // Options: "top", "bottom", "left", "right"
         showCountdown: true,           // Show start & duration countdown (e.g. "Rain in ~15 Min (~40 Min)")
-        showRainChart: true,           // Show 2-hour mini precipitation intensity bar chart
-        showTimeline: true,            // Show subtle animation progress bar with NOW marker
+        showRainChart: true,           // Show 2-hour mini precipitation intensity bar chart below the map
+        showTimeline: true,            // Show subtle animation progress bar with NOW marker at the top edge (set false to hide)
         
         // --- Language & Text ---
         textPast: "PAST",
@@ -155,11 +155,11 @@ Configuration with all parameters and short explanation (see also table below)
 | `mapTileUrl` | String | `"https://tile.openstreetmap.de/{z}/{x}/{y}.png"` | Custom XYZ map tile URL template (`{z}`, `{x}`, `{y}`). |
 | `markerSymbol` | String | `"fa-home"` | FontAwesome icon name for the center location marker. |
 | `markerColor` | String | `"#ff0000"`| Color of the center location marker. |
-| `showLegend` | Boolean | `true` | Show the custom CSS color scale. |
-| `legendPosition`| String | `"bottom"`| Position of the legend. Options: `"top"`, `"bottom"`, `"left"`, `"right"`. |
+| `showLegend` | Boolean | `true` | Show the custom CSS color scale (renders as a compact docked bar below the map when `legendPosition` is `"bottom"`). |
+| `legendPosition`| String | `"bottom"`| Position of the legend. Options: `"top"`, `"bottom"` (docked below map), `"left"`, `"right"`. |
 | `showCountdown`| Boolean | `true` | Show the real-time start/duration countdown (e.g. `Rain in ~15 Min (~40 Min)`) below the frame timestamp. |
-| `showRainChart`| Boolean | `true` | Show the 2-hour mini precipitation intensity sparkline bar chart at the bottom. |
-| `showTimeline`| Boolean | `true` | Show the subtle animation progress bar with a `NOW` marker along the bottom edge. |
+| `showRainChart`| Boolean | `true` | Show the 2-hour mini precipitation intensity sparkline bar chart docked cleanly below the map. |
+| `showTimeline`| Boolean | `true` | Show the subtle animation progress bar with a `NOW` marker at the top edge above the timestamp (`false` hides it). |
 | `textPast` | String | `"PAST"` | Label used for past radar frames. |
 | `textNow` | String | `"NOW"` | Label used for the current time frame. |
 | `textForecast` | String | `"FORECAST"`| Label used for future forecast frames. |
