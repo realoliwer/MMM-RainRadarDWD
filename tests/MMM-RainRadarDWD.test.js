@@ -36,7 +36,7 @@ function createFakeEl(tag) {
     };
 }
 
-function createModuleHarness(mirrorLanguage = "en") {
+function createModuleHarness(mirrorLanguage = "en", customFetch = null) {
     let registered = null;
     const domById = {};
     const scheduledTimeouts = [];
@@ -92,13 +92,13 @@ function createModuleHarness(mirrorLanguage = "en") {
             observe() {}
             disconnect() { stats.observerDisconnected++; }
         },
-        fetch: async (url) => {
+        fetch: customFetch || (async (url) => {
             if (typeof url === "string" && url.endsWith(".json")) {
                 const filePath = path.join(repoRoot, url);
                 return { ok: true, json: async () => JSON.parse(fs.readFileSync(filePath, "utf8")) };
             }
             return { ok: true, headers: { get: () => "image/png" } };
-        },
+        }),
         ol: {
             Map: class {
                 constructor() { this.layers = []; }
@@ -283,5 +283,67 @@ describe("MMM-RainRadarDWD.js & metadata", () => {
         assert.equal(stats.layersDisposed, layerCount);
         assert.equal(stats.sourcesDisposed, layerCount);
         assert.equal(mod.animationTimer, null);
+    });
+
+    it("falls back -5 min on DWD XML response and aborts map init if hidden during in-flight ping", async () => {
+        // Case 1: DWD server returns XML (frame not computed yet) -> -5 min fallback
+        const { mod: xmlMod } = createModuleHarness("en", async () => ({
+            ok: true,
+            headers: { get: () => "application/vnd.ogc.se_xml" }
+        }));
+        xmlMod.config = { logLevel: "NONE" };
+        xmlMod.start();
+
+        const expectedFloor = new Date();
+        expectedFloor.setMilliseconds(0);
+        expectedFloor.setSeconds(0);
+        expectedFloor.setMinutes(Math.floor(expectedFloor.getMinutes() / 5) * 5);
+
+        const baseTime = await xmlMod.resolveLatestBaseTime();
+        assert.equal(expectedFloor.getTime() - baseTime.getTime(), 5 * 60000);
+
+        // Case 2: Module is hidden while pre-flight ping is still in-flight -> no ghost map created
+        let releasePing;
+        const { mod: abortMod } = createModuleHarness("en", () => new Promise((resolve) => {
+            releasePing = () => resolve({ ok: true, headers: { get: () => "image/png" } });
+        }));
+        abortMod.config = { logLevel: "NONE" };
+        abortMod.start();
+        abortMod.showRadar = true;
+        abortMod.updateDom();
+
+        const updatePromise = abortMod.updateRadarData();
+        abortMod.socketNotificationReceived("SHOW_RADAR", { show: false });
+        releasePing();
+        await updatePromise;
+
+        assert.equal(abortMod.map, null);
+        assert.equal(abortMod.animationTimer, null);
+    });
+
+    it("hides footer and renders overlay legend on map stage when sparkline is off and legend is side/top/off", () => {
+        const { mod, domById } = createModuleHarness("en");
+        mod.config = {
+            logLevel: "NONE",
+            showRainChart: false,
+            showLegend: true,
+            legendPosition: "right"
+        };
+        mod.start();
+        mod.showRadar = true;
+        mod.updateDom();
+
+        const stage = domById["rainradar-map-stage"];
+        const footer = domById["rainradar-footer"];
+        assert.equal(footer.style.display, "none");
+        const sideLegend = stage.children.find(c => c.id === "rainradar-custom-legend");
+        assert.ok(sideLegend);
+        assert.equal(sideLegend.className, "legend-vertical legend-pos-right");
+
+        // When legend is also disabled, footer stays hidden and no legend element is created
+        mod.config.showLegend = false;
+        mod.updateDom();
+        assert.equal(domById["rainradar-footer"].style.display, "none");
+        assert.equal(domById["rainradar-custom-legend"], undefined);
     });
 });

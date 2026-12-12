@@ -13,7 +13,7 @@ All notable changes to this project will be documented in this file.
 - Added configurable pause at the end of each animation loop (`loopEndDelay`, default `1500` ms) and a subtle timeline progress bar with a `NOW` marker at the top edge above the timestamp (`showTimeline`, can be disabled with `false`).
 - Added mirror fine-tuning options `mapOpacity` (default `0.4`), `radarOpacity` (default `0.7`), and `mapTileUrl`.
 - Added `config.schema.json` for MagicMirror² configuration validation and editor/GUI support.
-- Added built-in zero-dependency unit test suite (`npm test` via `node --test`).
+- Added built-in zero-dependency unit test suite (`npm test` via `node --test`) and GitHub Actions CI workflow (`.github/workflows/ci.yml`) running ESLint and unit tests on Node 22 & 24 for pushes and pull requests.
 
 ### Changed
 - Streamlined `README.md` configuration by replacing the individual `text*` options in the main example and options table with `language: "auto"`, keeping the legacy `text*` options documented as optional overrides for backwards compatibility.

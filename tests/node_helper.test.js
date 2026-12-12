@@ -238,4 +238,41 @@ describe("node_helper.js", () => {
         assert.equal(p.precipType, null);
         assert.equal(p.rainSummary, null);
     });
+
+    it("logs errors, schedules automatic 30s retry on /radar failure, and guards against overlapping runs", async () => {
+        let fetchCount = 0;
+        let resolvePending;
+        const pendingPromise = new Promise((resolve) => { resolvePending = resolve; });
+
+        global.fetch = async () => {
+            fetchCount++;
+            await pendingPromise;
+            return { ok: false, status: 500 };
+        };
+
+        helper.config = {
+            lat: 53.5511,
+            lon: 9.9937,
+            showIfRainWithin: 120,
+            alwaysVisible: false,
+            rainSearchRadius: 0,
+            minPrecipitation: 0.1,
+            logLevel: "ERROR"
+        };
+
+        const firstRun = helper.checkWeather();
+        // Second call while first is still in-flight must be ignored by isCheckingWeather guard
+        await helper.checkWeather();
+        assert.equal(fetchCount, 1);
+
+        resolvePending();
+        await firstRun;
+
+        assert.equal(notifications.length, 0);
+        assert.ok(logs.some(([lvl, msg]) => lvl === "ERROR" && msg.includes("Radar check failed")));
+        assert.notEqual(helper.retryTimer, null);
+
+        helper.stop();
+        assert.equal(helper.retryTimer, null);
+    });
 });
