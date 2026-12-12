@@ -1,38 +1,43 @@
-const LOG_LEVELS = { NONE: 0, ERROR: 1, INFO: 2, DEBUG: 3 };
-const DWD_WMS_URL = "https://maps.dwd.de/geoserver/dwd/wms";
-const DWD_RADAR_LAYER = "dwd:Niederschlagsradar";
-const DEFAULT_MAP_TILE_URL = "https://tile.openstreetmap.de/{z}/{x}/{y}.png";
-const RADAR_REFRESH_MS = 2 * 60 * 1000;
-const DOM_CHECK_INTERVAL_MS = 50;
-const DOM_CHECK_MAX_RETRIES = 50;
-const PING_TIMEOUT_MS = 10000;
+(() => {
+    "use strict";
 
-const SUPPORTED_TRANSLATIONS = {
-    en: "translations/en.json",
-    de: "translations/de.json"
-};
-const FALLBACK_TRANSLATIONS = {
-    PAST: "PAST",
-    NOW: "NOW",
-    FORECAST: "FORECAST",
-    RAIN_EXPECTED: " - Rain expected:",
-    SNOW_EXPECTED: " - Snow expected:",
-    SLEET_EXPECTED: " - Sleet expected:",
-    HAIL_EXPECTED: " - Hail expected:",
-    PRECIP_RAIN: "Rain",
-    PRECIP_SNOW: "Snow",
-    PRECIP_SLEET: "Sleet",
-    PRECIP_HAIL: "Hail",
-    COUNTDOWN_NOW: "{precip} now ({duration} Min)",
-    COUNTDOWN_UPCOMING: "{precip} in ~{minutes} Min ({duration} Min)",
-    LOADING: "Loading data...",
-    LIGHT: "Light",
-    HEAVY: "Heavy",
-    MIN: "Min"
-};
+    const LOG_LEVELS = { NONE: 0, ERROR: 1, INFO: 2, DEBUG: 3 };
+    const DWD_WMS_URL = "https://maps.dwd.de/geoserver/dwd/wms";
+    const DWD_RADAR_LAYER = "dwd:Niederschlagsradar";
+    const DEFAULT_MAP_TILE_URL = "https://tile.openstreetmap.de/{z}/{x}/{y}.png";
+    const RADAR_REFRESH_MS = 2 * 60 * 1000;
+    const DOM_CHECK_INTERVAL_MS = 50;
+    const DOM_CHECK_MAX_RETRIES = 50;
+    const PING_TIMEOUT_MS = 10000;
 
-Module.register("MMM-RainRadarDWD", {
-    defaults: {
+    const SUPPORTED_TRANSLATIONS = {
+        en: "translations/en.json",
+        de: "translations/de.json"
+    };
+    const FALLBACK_TRANSLATIONS = {
+        PAST: "PAST",
+        NOW: "NOW",
+        FORECAST: "FORECAST",
+        RAIN_EXPECTED: " - Rain expected:",
+        SNOW_EXPECTED: " - Snow expected:",
+        SLEET_EXPECTED: " - Sleet expected:",
+        HAIL_EXPECTED: " - Hail expected:",
+        PRECIP_RAIN: "Rain",
+        PRECIP_SNOW: "Snow",
+        PRECIP_SLEET: "Sleet",
+        PRECIP_HAIL: "Hail",
+        COUNTDOWN_NOW: "{precip} now ({duration} Min)",
+        COUNTDOWN_UPCOMING: "{precip} in ~{minutes} Min ({duration} Min)",
+        LOADING: "Loading data...",
+        LIGHT: "Light",
+        HEAVY: "Heavy",
+        MIN: "Min"
+    };
+
+    Module.register("MMM-RainRadarDWD", {
+        requiresVersion: "2.25.0",
+
+        defaults: {
         lat: 53.5511,
         lon: 9.9937,
         zoomLevel: 9,
@@ -277,6 +282,8 @@ Module.register("MMM-RainRadarDWD", {
         attributionEl.appendChild(document.createTextNode("© "));
         const osmLink = document.createElement("a");
         osmLink.href = "https://www.openstreetmap.org/copyright";
+        osmLink.target = "_blank";
+        osmLink.rel = "noopener noreferrer";
         osmLink.textContent = "OpenStreetMap";
         attributionEl.appendChild(osmLink);
         attributionEl.appendChild(document.createTextNode(" contributors"));
@@ -929,4 +936,5 @@ Module.register("MMM-RainRadarDWD", {
         this.showFrame(initialStep);
         this.scheduleNextFrame();
     }
-});
+    });
+})();

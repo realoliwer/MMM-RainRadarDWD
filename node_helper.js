@@ -1,8 +1,10 @@
 const NodeHelper = require("node_helper");
+const Log = require("logger");
 
 const LOG_LEVELS = { NONE: 0, ERROR: 1, INFO: 2, DEBUG: 3 };
 const BRIGHTSKY_RADAR_URL = "https://api.brightsky.dev/radar";
 const BRIGHTSKY_WEATHER_URL = "https://api.brightsky.dev/weather";
+const USER_AGENT = "MMM-RainRadarDWD/1.1.0 (+https://github.com/realoliwer/MMM-RainRadarDWD)";
 const REQUEST_TIMEOUT_MS = 15000;
 const RETRY_DELAY_MS = 30000;
 const RADAR_SLOT_MINUTES = 5;
@@ -39,10 +41,13 @@ module.exports = NodeHelper.create({
         const msgLevel = LOG_LEVELS[level] ?? LOG_LEVELS.INFO;
 
         if (msgLevel <= configLevel) {
+            const prefix = `[${this.name || "MMM-RainRadarDWD"}] `;
             if (level === "ERROR") {
-                console.error(message);
+                Log.error(prefix + message);
+            } else if (level === "DEBUG") {
+                Log.debug(prefix + message);
             } else {
-                console.log(message);
+                Log.info(prefix + message);
             }
         }
     },
@@ -84,7 +89,10 @@ module.exports = NodeHelper.create({
         this.log("DEBUG", `[Radar] Requesting Lat: ${lat}, Lon: ${lon}, Distance: ${distanceMeters}m`);
         this.log("DEBUG", `[Radar] URL: ${url}`);
 
-        const res = await fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+        const res = await fetch(url, {
+            headers: { "User-Agent": USER_AGENT },
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+        });
         if (!res.ok) {
             throw new Error(`Radar API status ${res.status}`);
         }
@@ -111,7 +119,10 @@ module.exports = NodeHelper.create({
         this.log("DEBUG", `[Weather] Fetching precipitation type from ${url}`);
 
         try {
-            const res = await fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+            const res = await fetch(url, {
+            headers: { "User-Agent": USER_AGENT },
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+        });
             if (!res.ok) {
                 throw new Error(`Status ${res.status}`);
             }

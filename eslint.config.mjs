@@ -30,7 +30,7 @@ export default defineConfig([
     },
 
     {
-        files: ["node_helper.js"],
+        files: ["node_helper.js", "tests/**/*.test.js"],
         languageOptions: {
             sourceType: "commonjs",
             globals: {
