@@ -5,8 +5,9 @@ All notable changes to this project will be documented in this file.
 
 ## [1.1.0] - Unreleased
 ### Added
+- Added native MagicMirror² translation support (`translations/en.json` and `translations/de.json`) automatically following your mirror's global `language` setting, plus a per-module `language` option (`"auto"`, `"de"`, `"en"`) to override the mirror language if desired.
 - Switched smart visibility detection to the Bright Sky `/radar` endpoint (official DWD 5-minute 1×1 km RV radar grid) for single-request area scanning via `rainSearchRadius`, querying `/weather` only when precipitation is detected to determine the precipitation type (`rain`/`snow`/`sleet`/`hail`).
-- Added real precipitation countdown banner (`showCountdown`, e.g., `Rain in ~15 Min (~40 Min)` or `Rain now (~35 Min)`) with customizable text options (`textPrecipRain`, `textPrecipSnow`, `textPrecipSleet`, `textPrecipHail`, `textIn`, `textMin`, `textNowShort`).
+- Added real precipitation countdown banner (`showCountdown`, e.g., `Rain in ~15 Min (~40 Min)` / `Regen aktuell (~35 Min)`), automatically localized via `translations/`.
 - Added optional 2-hour mini precipitation intensity sparkline (`showRainChart`) docked cleanly below the map together with a compact single-row bottom legend (`legendPosition: "bottom"`), keeping the map unobstructed.
 - Added configurable minimum precipitation threshold `minPrecipitation` (in `mm/h`, default `0.1`) to filter out negligible drizzle.
 - Added configurable pause at the end of each animation loop (`loopEndDelay`, default `1500` ms) and a subtle timeline progress bar with a `NOW` marker at the top edge above the timestamp (`showTimeline`, can be disabled with `false`).
@@ -15,7 +16,7 @@ All notable changes to this project will be documented in this file.
 
 ### Upgrade Notes (No Breaking Changes)
 - Existing configurations continue to work without changes; no config options were removed or renamed.
-- **Custom translations:** Since `showCountdown: true` is enabled by default, the countdown banner uses the new `textPrecip*` / `textIn` / `textMin` / `textNowShort` options (English defaults). If you previously translated `textRainExpected` etc. (e.g., to German), either translate the new `textPrecip*` options as well or set `showCountdown: false` to keep the previous single-line labels.
+- **Automatic translations:** German and English labels are now applied automatically based on MagicMirror's global `language` setting (or the new module-level `language: "de"` / `"en"` option). Any custom `text*` options you already set in `config.js` still take precedence as overrides – or you can remove them to keep your `config.js` cleaner.
 - **New default UI features:** `showCountdown`, `showRainChart`, `showTimeline` (all `true`), and `loopEndDelay` (`1500` ms) are active out of the box and can be disabled individually (`false` / `0`) if you prefer the minimal look.
 - **Sensitivity & radius:** `minPrecipitation` now defaults to `0.1` mm/h (set `0` to trigger on any trace `> 0` as before). `rainSearchRadius` keeps the same `km` unit and now scans the full area around your location (up to `50` km) in a single request.
 

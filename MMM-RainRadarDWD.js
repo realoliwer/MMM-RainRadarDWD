@@ -7,6 +7,30 @@ const DOM_CHECK_INTERVAL_MS = 50;
 const DOM_CHECK_MAX_RETRIES = 50;
 const PING_TIMEOUT_MS = 10000;
 
+const SUPPORTED_TRANSLATIONS = {
+    en: "translations/en.json",
+    de: "translations/de.json"
+};
+const FALLBACK_TRANSLATIONS = {
+    PAST: "PAST",
+    NOW: "NOW",
+    FORECAST: "FORECAST",
+    RAIN_EXPECTED: " - Rain expected:",
+    SNOW_EXPECTED: " - Snow expected:",
+    SLEET_EXPECTED: " - Sleet expected:",
+    HAIL_EXPECTED: " - Hail expected:",
+    PRECIP_RAIN: "Rain",
+    PRECIP_SNOW: "Snow",
+    PRECIP_SLEET: "Sleet",
+    PRECIP_HAIL: "Hail",
+    COUNTDOWN_NOW: "{precip} now ({duration} Min)",
+    COUNTDOWN_UPCOMING: "{precip} in ~{minutes} Min ({duration} Min)",
+    LOADING: "Loading data...",
+    LIGHT: "Light",
+    HEAVY: "Heavy",
+    MIN: "Min"
+};
+
 Module.register("MMM-RainRadarDWD", {
     defaults: {
         lat: 53.5511,
@@ -40,23 +64,18 @@ Module.register("MMM-RainRadarDWD", {
         showRainChart: true,
         showTimeline: true,
 
-        textPast: "PAST",
-        textNow: "NOW",
-        textForecast: "FORECAST",
-        textRainExpected: " - Rain expected:",
-        textSnowExpected: " - Snow expected:",
-        textSleetExpected: " - Sleet expected:",
-        textHailExpected: " - Hail expected:",
-        textPrecipRain: "Rain",
-        textPrecipSnow: "Snow",
-        textPrecipSleet: "Sleet",
-        textPrecipHail: "Hail",
-        textIn: "in",
-        textMin: "Min",
-        textNowShort: "now",
-        textLoading: "Loading data...",
-        textLight: "Light",
-        textHeavy: "Heavy",
+        // --- Language & Optional Text Overrides ---
+        language: "auto",
+        textPast: null,
+        textNow: null,
+        textForecast: null,
+        textRainExpected: null,
+        textSnowExpected: null,
+        textSleetExpected: null,
+        textHailExpected: null,
+        textLoading: null,
+        textLight: null,
+        textHeavy: null,
 
         logLevel: "ERROR"
     },
@@ -68,6 +87,93 @@ Module.register("MMM-RainRadarDWD", {
 
     getStyles: function() {
         return ["MMM-RainRadarDWD.css", "font-awesome.css", "https://cdn.jsdelivr.net/npm/ol@v8.2.0/ol.css"];
+    },
+
+    getTranslations: function() {
+        return SUPPORTED_TRANSLATIONS;
+    },
+
+    interpolateTemplate: function(template, vars) {
+        if (!vars || typeof template !== "string") return template;
+        return template.replace(/\{(\w+)\}/g, (match, key) => (
+            Object.prototype.hasOwnProperty.call(vars, key) ? String(vars[key]) : match
+        ));
+    },
+
+    t: function(key, vars = null, overrideConfigKey = null) {
+        if (overrideConfigKey) {
+            const overrideVal = this.config?.[overrideConfigKey];
+            if (typeof overrideVal === "string" && overrideVal.length > 0) {
+                return this.interpolateTemplate(overrideVal, vars);
+            }
+        }
+
+        if (this.customTranslations && typeof this.customTranslations[key] === "string") {
+            return this.interpolateTemplate(this.customTranslations[key], vars);
+        }
+
+        if (typeof this.translate === "function") {
+            const translated = vars ? this.translate(key, vars) : this.translate(key);
+            if (translated && translated !== key) {
+                return translated;
+            }
+        }
+
+        const fallback = FALLBACK_TRANSLATIONS[key] ?? key;
+        return this.interpolateTemplate(fallback, vars);
+    },
+
+    loadCustomTranslations: async function() {
+        const lang = typeof this.config.language === "string"
+            ? this.config.language.trim().toLowerCase()
+            : "auto";
+
+        if (!lang || lang === "auto") {
+            this.customTranslations = null;
+            return;
+        }
+
+        const relPath = SUPPORTED_TRANSLATIONS[lang];
+        if (!relPath) {
+            this.log("ERROR", `Unsupported module language '${this.config.language}'. Falling back to MagicMirror language.`);
+            this.customTranslations = null;
+            return;
+        }
+
+        if (typeof this.file !== "function" || typeof fetch !== "function") {
+            return;
+        }
+
+        try {
+            const res = await fetch(this.file(relPath));
+            if (!res.ok) {
+                throw new Error(`Status ${res.status}`);
+            }
+            this.customTranslations = await res.json();
+            this.log("DEBUG", `Loaded custom module language override: '${lang}'.`);
+            this.refreshTranslatedLabels();
+        } catch (error) {
+            this.log("ERROR", `Failed to load translation file '${relPath}': ${error.message}`);
+            this.customTranslations = null;
+        }
+    },
+
+    refreshTranslatedLabels: function() {
+        if (!this.showRadar) return;
+
+        const lightEl = document.getElementById("rainradar-legend-light");
+        if (lightEl) lightEl.textContent = this.t("LIGHT", null, "textLight");
+
+        const heavyEl = document.getElementById("rainradar-legend-heavy");
+        if (heavyEl) heavyEl.textContent = this.t("HEAVY", null, "textHeavy");
+
+        this.updateRainChart();
+        if (this.radarLayers.length > 0) {
+            this.updateTimeOverlay(this.radarLayers[this.currentStep]);
+        } else {
+            const timeEl = document.getElementById("rainradar-time");
+            if (timeEl) timeEl.textContent = this.t("LOADING", null, "textLoading");
+        }
     },
 
     log: function(level, message) {
@@ -100,6 +206,7 @@ Module.register("MMM-RainRadarDWD", {
         this.currentPrecipType = null;
         this.rainSummary = null;
         this.rainTimeline = [];
+        this.customTranslations = null;
         this.map = null;
         this.resizeObserver = null;
         this.radarLayers = [];
@@ -110,6 +217,7 @@ Module.register("MMM-RainRadarDWD", {
         this.lastBaseTime = null;
 
         this.log("INFO", "Module version 1.1.0 started.");
+        this.loadCustomTranslations();
         this.sendSocketNotification("CONFIG", this.config);
     },
 
@@ -149,7 +257,7 @@ Module.register("MMM-RainRadarDWD", {
 
         const timeEl = document.createElement("div");
         timeEl.id = "rainradar-time";
-        timeEl.textContent = this.config.textLoading;
+        timeEl.textContent = this.t("LOADING", null, "textLoading");
         mapStage.appendChild(timeEl);
 
         if (this.config.showLegend && !hasDockedLegend) {
@@ -204,15 +312,17 @@ Module.register("MMM-RainRadarDWD", {
             legendEl.className = "legend-docked";
 
             const lightLabel = document.createElement("span");
+            lightLabel.id = "rainradar-legend-light";
             lightLabel.className = "legend-docked-label";
-            lightLabel.textContent = this.config.textLight;
+            lightLabel.textContent = this.t("LIGHT", null, "textLight");
 
             const barEl = document.createElement("div");
             barEl.className = "legend-bar";
 
             const heavyLabel = document.createElement("span");
+            heavyLabel.id = "rainradar-legend-heavy";
             heavyLabel.className = "legend-docked-label";
-            heavyLabel.textContent = this.config.textHeavy;
+            heavyLabel.textContent = this.t("HEAVY", null, "textHeavy");
 
             legendEl.appendChild(lightLabel);
             legendEl.appendChild(barEl);
@@ -232,11 +342,13 @@ Module.register("MMM-RainRadarDWD", {
         labelsEl.className = "legend-labels";
 
         const lightLabel = document.createElement("span");
-        lightLabel.textContent = this.config.textLight;
+        lightLabel.id = "rainradar-legend-light";
+        lightLabel.textContent = this.t("LIGHT", null, "textLight");
         labelsEl.appendChild(lightLabel);
 
         const heavyLabel = document.createElement("span");
-        heavyLabel.textContent = this.config.textHeavy;
+        heavyLabel.id = "rainradar-legend-heavy";
+        heavyLabel.textContent = this.t("HEAVY", null, "textHeavy");
         labelsEl.appendChild(heavyLabel);
 
         legendEl.appendChild(labelsEl);
@@ -293,7 +405,7 @@ Module.register("MMM-RainRadarDWD", {
         axisEl.className = "sparkline-axis";
 
         const startLbl = document.createElement("span");
-        startLbl.textContent = this.config.textNow;
+        startLbl.textContent = this.t("NOW", null, "textNow");
         const midLbl = document.createElement("span");
         midLbl.textContent = "+1h";
         const endLbl = document.createElement("span");
@@ -687,37 +799,37 @@ Module.register("MMM-RainRadarDWD", {
     getExpectedPrecipText: function() {
         if (!this.currentPrecipType) return "";
 
-        const precipTexts = {
-            rain: this.config.textRainExpected,
-            snow: this.config.textSnowExpected,
-            sleet: this.config.textSleetExpected,
-            hail: this.config.textHailExpected
+        const keyMap = {
+            rain: ["RAIN_EXPECTED", "textRainExpected"],
+            snow: ["SNOW_EXPECTED", "textSnowExpected"],
+            sleet: ["SLEET_EXPECTED", "textSleetExpected"],
+            hail: ["HAIL_EXPECTED", "textHailExpected"]
         };
-        return precipTexts[this.currentPrecipType] ?? this.config.textRainExpected;
+        const [transKey, overrideKey] = keyMap[this.currentPrecipType] ?? keyMap.rain;
+        return this.t(transKey, null, overrideKey);
     },
 
     getPrecipNoun: function() {
-        const nouns = {
-            rain: this.config.textPrecipRain,
-            snow: this.config.textPrecipSnow,
-            sleet: this.config.textPrecipSleet,
-            hail: this.config.textPrecipHail
+        const keyMap = {
+            rain: "PRECIP_RAIN",
+            snow: "PRECIP_SNOW",
+            sleet: "PRECIP_SLEET",
+            hail: "PRECIP_HAIL"
         };
-        return nouns[this.currentPrecipType] ?? this.config.textPrecipRain;
+        return this.t(keyMap[this.currentPrecipType] ?? "PRECIP_RAIN");
     },
 
     formatCountdownText: function() {
         if (!this.config.showCountdown || !this.rainSummary) return "";
 
-        const precipNoun = this.getPrecipNoun();
+        const precip = this.getPrecipNoun();
         const { isOngoing, startsInMin, durationMin, continuesBeyondForecast } = this.rainSummary;
-        const durationPrefix = continuesBeyondForecast ? ">" : "~";
-        const durationLabel = `${durationPrefix}${durationMin} ${this.config.textMin}`;
+        const duration = `${continuesBeyondForecast ? ">" : "~"}${durationMin}`;
 
         if (isOngoing) {
-            return `${precipNoun} ${this.config.textNowShort} (${durationLabel})`;
+            return this.t("COUNTDOWN_NOW", { precip, duration });
         }
-        return `${precipNoun} ${this.config.textIn} ~${startsInMin} ${this.config.textMin} (${durationLabel})`;
+        return this.t("COUNTDOWN_UPCOMING", { precip, minutes: startsInMin, duration });
     },
 
     updateTimeOverlay: function(item) {
@@ -730,13 +842,13 @@ Module.register("MMM-RainRadarDWD", {
         let tagColor;
 
         if (item.mins < 0) {
-            tag = this.config.textPast;
+            tag = this.t("PAST", null, "textPast");
             tagColor = "#aaaaaa";
         } else if (item.mins === 0) {
-            tag = this.config.textNow + expectedText;
+            tag = this.t("NOW", null, "textNow") + expectedText;
             tagColor = "#ffff00";
         } else {
-            tag = this.config.textForecast + expectedText;
+            tag = this.t("FORECAST", null, "textForecast") + expectedText;
             tagColor = "#00ff00";
         }
 
@@ -753,7 +865,7 @@ Module.register("MMM-RainRadarDWD", {
         tagSpan.textContent = tag;
 
         frameRow.appendChild(tagSpan);
-        frameRow.appendChild(document.createTextNode(` ${minDisplay} ${this.config.textMin} (${hours}:${minutes})`));
+        frameRow.appendChild(document.createTextNode(` ${minDisplay} ${this.t("MIN")} (${hours}:${minutes})`));
 
         if (countdownText) {
             const countdownRow = document.createElement("div");

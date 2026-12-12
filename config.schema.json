@@ -193,107 +193,72 @@
       "description": "Display the subtle animation progress bar with a NOW marker at the top edge above the timestamp (set false to hide).",
       "default": true
     },
-    "textPast": {
+    "language": {
       "type": "string",
-      "title": "Past Label",
-      "description": "Label used for past radar frames.",
-      "default": "PAST"
+      "title": "Module Language",
+      "description": "Language for module labels ('auto' follows MagicMirror's global language; set 'de' or 'en' to override just for this module).",
+      "enum": ["auto", "de", "en"],
+      "default": "auto"
+    },
+    "textPast": {
+      "type": ["string", "null"],
+      "title": "Past Label Override",
+      "description": "Optional custom label for past radar frames (leave null to use translation file).",
+      "default": null
     },
     "textNow": {
-      "type": "string",
-      "title": "Now Label",
-      "description": "Label used for the current time frame.",
-      "default": "NOW"
+      "type": ["string", "null"],
+      "title": "Now Label Override",
+      "description": "Optional custom label for the current time frame (leave null to use translation file).",
+      "default": null
     },
     "textForecast": {
-      "type": "string",
-      "title": "Forecast Label",
-      "description": "Label used for future forecast frames.",
-      "default": "FORECAST"
+      "type": ["string", "null"],
+      "title": "Forecast Label Override",
+      "description": "Optional custom label for future forecast frames (leave null to use translation file).",
+      "default": null
     },
     "textRainExpected": {
-      "type": "string",
-      "title": "Rain Expected Label",
-      "description": "Fallback label appended when showCountdown is false and rain is detected.",
-      "default": " - Rain expected:"
+      "type": ["string", "null"],
+      "title": "Rain Expected Label Override",
+      "description": "Optional override appended when showCountdown is false and rain is detected (leave null to use translation file).",
+      "default": null
     },
     "textSnowExpected": {
-      "type": "string",
-      "title": "Snow Expected Label",
-      "description": "Fallback label appended when showCountdown is false and snow is detected.",
-      "default": " - Snow expected:"
+      "type": ["string", "null"],
+      "title": "Snow Expected Label Override",
+      "description": "Optional override appended when showCountdown is false and snow is detected (leave null to use translation file).",
+      "default": null
     },
     "textSleetExpected": {
-      "type": "string",
-      "title": "Sleet Expected Label",
-      "description": "Fallback label appended when showCountdown is false and sleet is detected.",
-      "default": " - Sleet expected:"
+      "type": ["string", "null"],
+      "title": "Sleet Expected Label Override",
+      "description": "Optional override appended when showCountdown is false and sleet is detected (leave null to use translation file).",
+      "default": null
     },
     "textHailExpected": {
-      "type": "string",
-      "title": "Hail Expected Label",
-      "description": "Fallback label appended when showCountdown is false and hail is detected.",
-      "default": " - Hail expected:"
-    },
-    "textPrecipRain": {
-      "type": "string",
-      "title": "Countdown Rain Noun",
-      "description": "Noun used in the countdown banner when rain is detected.",
-      "default": "Rain"
-    },
-    "textPrecipSnow": {
-      "type": "string",
-      "title": "Countdown Snow Noun",
-      "description": "Noun used in the countdown banner when snow is detected.",
-      "default": "Snow"
-    },
-    "textPrecipSleet": {
-      "type": "string",
-      "title": "Countdown Sleet Noun",
-      "description": "Noun used in the countdown banner when sleet is detected.",
-      "default": "Sleet"
-    },
-    "textPrecipHail": {
-      "type": "string",
-      "title": "Countdown Hail Noun",
-      "description": "Noun used in the countdown banner when hail is detected.",
-      "default": "Hail"
-    },
-    "textIn": {
-      "type": "string",
-      "title": "Countdown Preposition ('in')",
-      "description": "Word used before the start time in the countdown banner (e.g. 'Rain in ~15 Min').",
-      "default": "in"
-    },
-    "textMin": {
-      "type": "string",
-      "title": "Minutes Unit Label",
-      "description": "Unit label for minutes in the timestamp and countdown banner.",
-      "default": "Min"
-    },
-    "textNowShort": {
-      "type": "string",
-      "title": "Ongoing Precipitation Word ('now')",
-      "description": "Word used in the countdown banner when precipitation is already ongoing.",
-      "default": "now"
+      "type": ["string", "null"],
+      "title": "Hail Expected Label Override",
+      "description": "Optional override appended when showCountdown is false and hail is detected (leave null to use translation file).",
+      "default": null
     },
     "textLoading": {
-      "type": "string",
-      "title": "Loading Text",
-      "description": "Initial text shown while loading DWD radar frames.",
-      "default": "Loading data..."
+      "type": ["string", "null"],
+      "title": "Loading Text Override",
+      "description": "Optional custom text shown while loading DWD radar frames (leave null to use translation file).",
+      "default": null
     },
     "textLight": {
-      "type": "string",
-      "title": "Legend Light Label",
-      "description": "Label for light precipitation on the color scale legend.",
-      "default": "Light"
+      "type": ["string", "null"],
+      "title": "Legend Light Label Override",
+      "description": "Optional custom label for light precipitation on the legend (leave null to use translation file).",
+      "default": null
     },
     "textHeavy": {
-      "type": "string",
-      "title": "Legend Heavy Label",
-      "description": "Label for heavy precipitation on the color scale legend.",
-      "default": "Heavy"
+      "type": ["string", "null"],
+      "title": "Legend Heavy Label Override",
+      "description": "Optional custom label for heavy precipitation on the legend (leave null to use translation file).",
+      "default": null
     },
     "logLevel": {
       "type": "string",

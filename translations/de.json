@@ -1,0 +1,19 @@
+{
+  "PAST": "Vergangenheit",
+  "NOW": "Jetzt",
+  "FORECAST": "Vorhersage",
+  "RAIN_EXPECTED": " - Regen erwartet:",
+  "SNOW_EXPECTED": " - Schnee erwartet:",
+  "SLEET_EXPECTED": " - Schneeregen erwartet:",
+  "HAIL_EXPECTED": " - Hagel erwartet:",
+  "PRECIP_RAIN": "Regen",
+  "PRECIP_SNOW": "Schnee",
+  "PRECIP_SLEET": "Schneeregen",
+  "PRECIP_HAIL": "Hagel",
+  "COUNTDOWN_NOW": "{precip} aktuell ({duration} Min)",
+  "COUNTDOWN_UPCOMING": "{precip} in ~{minutes} Min ({duration} Min)",
+  "LOADING": "Lade Daten...",
+  "LIGHT": "Leicht",
+  "HEAVY": "Stark",
+  "MIN": "Min"
+}

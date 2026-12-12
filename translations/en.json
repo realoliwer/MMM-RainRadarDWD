@@ -1,0 +1,19 @@
+{
+  "PAST": "PAST",
+  "NOW": "NOW",
+  "FORECAST": "FORECAST",
+  "RAIN_EXPECTED": " - Rain expected:",
+  "SNOW_EXPECTED": " - Snow expected:",
+  "SLEET_EXPECTED": " - Sleet expected:",
+  "HAIL_EXPECTED": " - Hail expected:",
+  "PRECIP_RAIN": "Rain",
+  "PRECIP_SNOW": "Snow",
+  "PRECIP_SLEET": "Sleet",
+  "PRECIP_HAIL": "Hail",
+  "COUNTDOWN_NOW": "{precip} now ({duration} Min)",
+  "COUNTDOWN_UPCOMING": "{precip} in ~{minutes} Min ({duration} Min)",
+  "LOADING": "Loading data...",
+  "LIGHT": "Light",
+  "HEAVY": "Heavy",
+  "MIN": "Min"
+}

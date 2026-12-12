@@ -12,6 +12,7 @@ To keep your mirror clean, the module acts smartly: It stays completely hidden d
 * **Real Rain Countdown & Intensity Sparkline:** Displays when precipitation starts and how long it is expected to last (e.g., `Rain in ~15 Min (~40 Min)`), plus an optional 2-hour intensity bar chart docked cleanly below the map so no map area is covered.
 * **Precipitation Detection:** Automatically determines whether to expect rain, snow, sleet, or hail via Bright Sky `/weather` (only queried when precipitation is actually detected).
 * **Official Data:** Uses DWD WMS `dwd:Niederschlagsradar` for up to 2 hours of past measurements and 2 hours of future forecasting (Nowcast).
+* **Automatic Localization:** Supports MagicMirror²'s built-in translation system (`en` and `de` included) automatically matching your mirror's language, with an optional per-module `language` override (`"auto"`, `"de"`, `"en"`) and optional per-label text overrides.
 * **Mirror-Ready Display:** Includes a subtle timeline progress bar with a `NOW` marker right at the top edge above the timestamp (can be turned off via `showTimeline: false`), configurable pause at the end of the loop, and opacity/tile fine-tuning for two-way mirrors.
 * **Resource Friendly:** Automatically pauses animations and background updates when hidden or suspended (e.g., in page carousels), and cleans up map resources when not needed.
 
@@ -101,24 +102,19 @@ Configuration with all parameters and short explanation (see also table below)
         showRainChart: true,           // Show 2-hour mini precipitation intensity bar chart below the map
         showTimeline: true,            // Show subtle animation progress bar with NOW marker at the top edge (set false to hide)
         
-        // --- Language & Text ---
-        textPast: "PAST",
-        textNow: "NOW",
-        textForecast: "FORECAST",
-        textRainExpected: " - Rain expected:",
-        textSnowExpected: " - Snow expected:",
-        textSleetExpected: " - Sleet expected:",
-        textHailExpected: " - Hail expected:",
-        textPrecipRain: "Rain",
-        textPrecipSnow: "Snow",
-        textPrecipSleet: "Sleet",
-        textPrecipHail: "Hail",
-        textIn: "in",
-        textMin: "Min",
-        textNowShort: "now",
-        textLoading: "Loading data...",
-        textLight: "Light",            // Legend text for light rain
-        textHeavy: "Heavy",            // Legend text for heavy rain/hail
+        // --- Language & Optional Text Overrides ---
+        language: "auto",              // "auto" (uses MagicMirror language), "de", or "en"
+        // Optional: leave omitted/null to use translations/de.json or translations/en.json automatically
+        textPast: null,
+        textNow: null,
+        textForecast: null,
+        textRainExpected: null,
+        textSnowExpected: null,
+        textSleetExpected: null,
+        textHailExpected: null,
+        textLoading: null,
+        textLight: null,
+        textHeavy: null,
         
         // --- System ---
         animationSpeed: 2000,          // Duration of one frame in ms (2000ms recommended for smooth fade)
@@ -160,23 +156,17 @@ Configuration with all parameters and short explanation (see also table below)
 | `showCountdown`| Boolean | `true` | Show the real-time start/duration countdown (e.g. `Rain in ~15 Min (~40 Min)`) below the frame timestamp. |
 | `showRainChart`| Boolean | `true` | Show the 2-hour mini precipitation intensity sparkline bar chart docked cleanly below the map. |
 | `showTimeline`| Boolean | `true` | Show the subtle animation progress bar with a `NOW` marker at the top edge above the timestamp (`false` hides it). |
-| `textPast` | String | `"PAST"` | Label used for past radar frames. |
-| `textNow` | String | `"NOW"` | Label used for the current time frame. |
-| `textForecast` | String | `"FORECAST"`| Label used for future forecast frames. |
-| `textRainExpected`| String | `" - Rain expected:"`| Fallback label appended when `showCountdown` is `false` and rain is detected. |
-| `textSnowExpected`| String | `" - Snow expected:"`| Fallback label appended when `showCountdown` is `false` and snow is detected. |
-| `textSleetExpected`| String| `" - Sleet expected:"`| Fallback label appended when `showCountdown` is `false` and sleet is detected. |
-| `textHailExpected`| String | `" - Hail expected:"`| Fallback label appended when `showCountdown` is `false` and hail is detected. |
-| `textPrecipRain` | String | `"Rain"` | Precipitation noun used in the countdown banner for rain. |
-| `textPrecipSnow` | String | `"Snow"` | Precipitation noun used in the countdown banner for snow. |
-| `textPrecipSleet` | String | `"Sleet"` | Precipitation noun used in the countdown banner for sleet. |
-| `textPrecipHail` | String | `"Hail"` | Precipitation noun used in the countdown banner for hail. |
-| `textIn` | String | `"in"` | Preposition used in countdown (e.g., `Rain in ~15 Min`). |
-| `textMin` | String | `"Min"` | Minutes unit label used in timestamp and countdown. |
-| `textNowShort` | String | `"now"` | Word used when precipitation is already ongoing (e.g., `Rain now (~30 Min)`). |
-| `textLoading` | String | `"Loading data..."`| Initial text shown while fetching DWD data. |
-| `textLight` | String | `"Light"` | Text for the lowest value on the legend. |
-| `textHeavy` | String | `"Heavy"` | Text for the highest value on the legend. |
+| `language` | String | `"auto"` | Module language. `"auto"` follows your MagicMirror's global `language` setting; set `"de"` or `"en"` to override it just for this module. |
+| `textPast` | String\|null | `null` | Optional override for past radar frames (uses translation file if omitted). |
+| `textNow` | String\|null | `null` | Optional override for the current time frame (uses translation file if omitted). |
+| `textForecast` | String\|null | `null` | Optional override for future forecast frames (uses translation file if omitted). |
+| `textRainExpected`| String\|null | `null` | Optional override appended when `showCountdown` is `false` and rain is detected. |
+| `textSnowExpected`| String\|null | `null` | Optional override appended when `showCountdown` is `false` and snow is detected. |
+| `textSleetExpected`| String\|null | `null` | Optional override appended when `showCountdown` is `false` and sleet is detected. |
+| `textHailExpected`| String\|null | `null` | Optional override appended when `showCountdown` is `false` and hail is detected. |
+| `textLoading` | String\|null | `null` | Optional override for initial loading text (uses translation file if omitted). |
+| `textLight` | String\|null | `null` | Optional override for the lowest value on the legend (uses translation file if omitted). |
+| `textHeavy` | String\|null | `null` | Optional override for the highest value on the legend (uses translation file if omitted). |
 | `logLevel` | String | `"ERROR"` | Terminal output verbosity. Choose `"NONE"`, `"ERROR"`, `"INFO"`, or `"DEBUG"`. |
 ## Zoom Levels Reference
 
