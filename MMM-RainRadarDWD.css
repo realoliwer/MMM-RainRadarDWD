@@ -72,12 +72,18 @@
     text-decoration: none;
 }
 
-/* The DWD radar provides raw, pixelated grid images.
- * We apply a dynamic blur and saturation filter via CSS to blend the pixels together, creating a much more realistic, organic cloud-like appearance.
- */
-.radar-cloud-layer {
-    filter: blur(var(--cloud-blur, 0px)) saturate(1.8) drop-shadow(0 0 6px rgba(0, 255, 255, 0.2));
-    transition: opacity 0.5s ease-in-out;
+/* Single smooth interpolated Canvas overlay for DWD radar precipitation */
+.radar-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 5;
+    pointer-events: none;
+}
+
+.radar-canvas-soft {
+    filter: blur(1px) saturate(1.15);
 }
 
 /* Central GPS Location Marker */

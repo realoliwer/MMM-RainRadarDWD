@@ -103,6 +103,12 @@
       "minimum": 0,
       "default": 1500
     },
+    "smoothAnimation": {
+      "type": "boolean",
+      "title": "Smooth Advection Animation",
+      "description": "Continuously morph and advect clouds between 5-minute radar frames for cinema-smooth motion (set false for discrete frame-by-frame stepping).",
+      "default": true
+    },
     "width": {
       "type": "string",
       "title": "Width",
@@ -135,8 +141,8 @@
     },
     "cloudBlur": {
       "type": "number",
-      "title": "Cloud Blur (px)",
-      "description": "CSS blur radius in pixels applied to the radar layer (0 shows the raw grid; higher values create softer clouds).",
+      "title": "Cloud Smoothing",
+      "description": "Value-space Gaussian smoothing strength applied to the raw radar grid before coloring (0 = crisp bilinear interpolation only; higher values create softer cloud edges).",
       "minimum": 0,
       "default": 12
     },

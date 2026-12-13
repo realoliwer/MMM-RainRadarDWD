@@ -2,6 +2,7 @@ const { describe, it, beforeEach, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
 const Module = require("node:module");
 const path = require("node:path");
+const zlib = require("node:zlib");
 
 const helperPath = path.resolve(__dirname, "..", "node_helper.js");
 
@@ -43,6 +44,20 @@ function loadFreshHelper() {
     }
 }
 
+function encodeCompressedGrid(grid2d) {
+    const rows = grid2d.length;
+    const cols = grid2d[0].length;
+    const buf = Buffer.alloc(rows * cols * 2);
+    let idx = 0;
+    for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+            buf.writeUInt16LE(grid2d[r][c], idx * 2);
+            idx++;
+        }
+    }
+    return zlib.deflateSync(buf).toString("base64");
+}
+
 describe("node_helper.js", () => {
     let origFetch;
     let helper;
@@ -59,14 +74,15 @@ describe("node_helper.js", () => {
         global.fetch = origFetch;
     });
 
-    function makeSlot(nowMs, minsOffset, centerVal, edgeVal = 0) {
+    function makeSlot(nowMs, minsOffset, centerVal, edgeVal = 0, compressed = true) {
+        const grid = [
+            [edgeVal, 0, 0],
+            [0, centerVal, 0],
+            [0, 0, 0]
+        ];
         return {
             timestamp: new Date(nowMs + minsOffset * 60000).toISOString(),
-            precipitation_5: [
-                [edgeVal, 0, 0],
-                [0, centerVal, 0],
-                [0, 0, 0]
-            ]
+            precipitation_5: compressed ? encodeCompressedGrid(grid) : grid
         };
     }
 
@@ -86,7 +102,17 @@ describe("node_helper.js", () => {
         ]);
     });
 
-    it("queries only /radar (with User-Agent & distance) and skips /weather when below minPrecipitation", async () => {
+    it("computes viewport radar distance and RLE-encodes compressed grids accurately", () => {
+        const distZ9 = helper.computeMapDistanceMeters({
+            lat: 53.5511, zoomLevel: 9, width: "350px", height: "350px", rainSearchRadius: 0
+        });
+        assert.ok(distZ9 >= 50000 && distZ9 <= 80000);
+
+        const raw = new Uint16Array([0, 0, 0, 12, 0, 25, 0, 0]);
+        assert.deepEqual(helper.rleEncodeGrid(raw), [-3, 12, -1, 25, -2]);
+    });
+
+    it("uses lightweight dry-weather probe (1 request only) and skips /weather when below minPrecipitation", async () => {
         const nowMs = Date.now();
         const requests = [];
 
@@ -95,6 +121,8 @@ describe("node_helper.js", () => {
             return {
                 ok: true,
                 json: async () => ({
+                    bbox: [303, 542, 305, 544],
+                    latlon_position: { x: 1.0, y: 1.0 },
                     radar: [makeSlot(nowMs, 0, 0), makeSlot(nowMs, 5, 1), makeSlot(nowMs, 10, 2)] // max 0.24 mm/h
                 })
             };
@@ -114,15 +142,17 @@ describe("node_helper.js", () => {
 
         assert.equal(requests.length, 1);
         assert.match(requests[0].url, /\/radar\?/);
+        assert.match(requests[0].url, /format=compressed/);
         assert.match(requests[0].url, /distance=5000/);
         assert.match(requests[0].options.headers["User-Agent"], /^MMM-RainRadarDWD\//);
         assert.equal(notifications.length, 1);
         assert.equal(notifications[0].payload.show, false);
         assert.equal(notifications[0].payload.rainSummary, null);
+        assert.equal(notifications[0].payload.radarGrid, null);
         assert.equal(notifications[0].payload.rainTimeline.length, 3);
     });
 
-    it("detects upcoming precipitation, queries /weather once for precipType, and computes countdown", async () => {
+    it("detects upcoming precipitation, builds RLE radarGrid, queries /weather once, and computes countdown", async () => {
         const nowMs = Date.now();
         const urls = [];
 
@@ -132,6 +162,8 @@ describe("node_helper.js", () => {
                 return {
                     ok: true,
                     json: async () => ({
+                        bbox: [303, 542, 305, 544],
+                        latlon_position: { x: 1.0, y: 1.0 },
                         radar: [
                             makeSlot(nowMs, 0, 0),
                             makeSlot(nowMs, 5, 0),
@@ -161,14 +193,18 @@ describe("node_helper.js", () => {
             alwaysVisible: false,
             rainSearchRadius: 3,
             minPrecipitation: 0.1,
+            timePast: 60,
+            timeFuture: 120,
             logLevel: "NONE"
         };
 
         await helper.checkWeather();
 
-        assert.equal(urls.length, 2);
+        // Probe /radar + full-viewport /radar + /weather
+        assert.equal(urls.length, 3);
         assert.match(urls[0], /\/radar\?/);
-        assert.match(urls[1], /\/weather\?/);
+        assert.match(urls[1], /\/radar\?/);
+        assert.match(urls[2], /\/weather\?/);
 
         const p = notifications[0].payload;
         assert.equal(p.show, true);
@@ -179,6 +215,11 @@ describe("node_helper.js", () => {
         assert.equal(p.rainSummary.durationMin, 20);
         assert.equal(p.rainSummary.continuesBeyondForecast, false);
         assert.equal(p.rainSummary.peakRateMmH, 1.2);
+        assert.ok(p.radarGrid);
+        assert.deepEqual(p.radarGrid.bbox, [303, 542, 305, 544]);
+        assert.equal(p.radarGrid.rows, 3);
+        assert.equal(p.radarGrid.cols, 3);
+        assert.equal(p.radarGrid.frames.length, 9);
     });
 
     it("triggers map with isNearbyOnly when rain is only in rainSearchRadius while keeping center sparkline dry", async () => {
@@ -188,10 +229,11 @@ describe("node_helper.js", () => {
                 return {
                     ok: true,
                     json: async () => ({
+                        bbox: [303, 542, 305, 544],
                         latlon_position: { x: 1.0, y: 1.0 },
                         radar: [
-                            makeSlot(nowMs, 0, 0, 15),  // 1.8 mm/h at edge, 0 at center!
-                            makeSlot(nowMs, 5, 0, 20),  // 2.4 mm/h at edge, 0 at center!
+                            makeSlot(nowMs, 0, 0, 15),
+                            makeSlot(nowMs, 5, 0, 20),
                             makeSlot(nowMs, 10, 0, 0)
                         ]
                     })
@@ -221,8 +263,8 @@ describe("node_helper.js", () => {
         assert.equal(p.show, true);
         assert.equal(p.precipType, "rain");
         assert.equal(p.rainSummary.isNearbyOnly, true);
-        // Sparkline reflects exact center location -> all dry (0 mm/h)!
         assert.deepEqual(p.rainTimeline.map(slot => slot.rateMmH), [0, 0, 0]);
+        assert.ok(p.radarGrid);
     });
 
     it("detects ongoing precipitation continuing beyond forecast and falls back to rain if /weather fails", async () => {
@@ -233,6 +275,8 @@ describe("node_helper.js", () => {
                 return {
                     ok: true,
                     json: async () => ({
+                        bbox: [303, 542, 305, 544],
+                        latlon_position: { x: 1.0, y: 1.0 },
                         radar: [makeSlot(nowMs, 0, 15), makeSlot(nowMs, 5, 20), makeSlot(nowMs, 10, 25)]
                     })
                 };
@@ -261,14 +305,20 @@ describe("node_helper.js", () => {
         assert.equal(p.rainSummary.continuesBeyondForecast, true);
     });
 
-    it("keeps radar visible without precipType when alwaysVisible is true and dry", async () => {
+    it("fetches full grid in 1 request when alwaysVisible is true and dry", async () => {
         const nowMs = Date.now();
-        global.fetch = async () => ({
-            ok: true,
-            json: async () => ({
-                radar: [makeSlot(nowMs, 0, 0), makeSlot(nowMs, 5, 0)]
-            })
-        });
+        const urls = [];
+        global.fetch = async (url) => {
+            urls.push(url);
+            return {
+                ok: true,
+                json: async () => ({
+                    bbox: [303, 542, 305, 544],
+                    latlon_position: { x: 1.0, y: 1.0 },
+                    radar: [makeSlot(nowMs, 0, 0), makeSlot(nowMs, 5, 0)]
+                })
+            };
+        };
 
         helper.config = {
             lat: 53.5511,
@@ -282,10 +332,12 @@ describe("node_helper.js", () => {
 
         await helper.checkWeather();
 
+        assert.equal(urls.length, 1);
         const p = notifications[0].payload;
         assert.equal(p.show, true);
         assert.equal(p.precipType, null);
         assert.equal(p.rainSummary, null);
+        assert.ok(p.radarGrid);
     });
 
     it("logs errors, uses exponential retry backoff on /radar failure, and guards against overlapping runs", async () => {
@@ -312,7 +364,6 @@ describe("node_helper.js", () => {
         assert.equal(helper.getNextRetryDelayMs(), 30000);
 
         const firstRun = helper.checkWeather();
-        // Second call while first is still in-flight must be ignored by isCheckingWeather guard
         await helper.checkWeather();
         assert.equal(fetchCount, 1);
 
@@ -325,12 +376,10 @@ describe("node_helper.js", () => {
         assert.equal(helper.retryAttempts, 1);
         assert.equal(helper.getNextRetryDelayMs(), 60000);
 
-        // Verify backoff caps cleanly at 300s (5 min)
         helper.retryAttempts = 10;
         assert.equal(helper.getNextRetryDelayMs(), 300000);
 
-        // Verify backoff resets to 0 on a successful check
-        global.fetch = async () => ({ ok: true, json: async () => ({ radar: [] }) });
+        global.fetch = async () => ({ ok: true, json: async () => ({ bbox: [0, 0, 0, 0], radar: [] }) });
         await helper.checkWeather();
         assert.equal(helper.retryAttempts, 0);
 

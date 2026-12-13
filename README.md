@@ -8,10 +8,11 @@ It displays animated radar data (past and forecast) from the official **Deutsche
 To keep your mirror clean, the module acts smartly: It stays completely hidden during sunny weather and only pops up if rain, snow, sleet, or hail is expected at your location within your configured timeframe.
 
 ## Features
-* **Smart Visibility (5-Minute Radar Precision):** Uses Bright Sky's `/radar` endpoint (exact DWD 1×1 km 5-minute RV data) to detect precipitation within your configured radius in a single request – 100% synchronized with the clouds shown on the map.
+* **Smooth Value-Space Radar Canvas (Zero Pixel Edges):** Renders raw 5-minute DWD 1×1 km precipitation grids from Bright Sky `/radar` onto a single hardware-friendly Canvas overlay using bilinear + Gaussian value-space interpolation, custom mirror-optimized color LUT, and motion-vector advection morphing (`smoothAnimation`) — eliminating blocky WMS pixels and cross-fade flickering.
+* **Smart Visibility (5-Minute Radar Precision):** Uses a lightweight single-request Bright Sky `/radar` check during dry weather and fetches the full radar animation grid only when precipitation is detected (or `alwaysVisible: true`), keeping map clouds, countdown, and sparkline 100% synchronized.
 * **Real Rain Countdown & Intensity Sparkline:** Displays when precipitation starts and how long it is expected to last (e.g., `Rain in ~15 Min (~40 Min)`), plus an optional 2-hour intensity bar chart docked cleanly below the map so no map area is covered.
 * **Precipitation Detection:** Automatically determines whether to expect rain, snow, sleet, or hail via Bright Sky `/weather` (only queried when precipitation is actually detected).
-* **Official Data:** Uses DWD WMS `dwd:Niederschlagsradar` for up to 2 hours of past measurements and 2 hours of future forecasting (Nowcast).
+* **Official Data:** Uses official DWD RV radar data (up to 2 hours past and 2 hours nowcast in 5-minute resolution) via Bright Sky `/radar`.
 * **Automatic Localization:** Supports MagicMirror²'s built-in translation system (`en` and `de` included) automatically matching your mirror's language, with an optional per-module `language` override (`"auto"`, `"de"`, `"en"`) and optional per-label text overrides.
 * **Mirror-Ready Display:** Includes a subtle timeline progress bar with a `NOW` marker right at the top edge above the timestamp (can be turned off via `showTimeline: false`), configurable pause at the end of the loop, and opacity/tile fine-tuning for two-way mirrors.
 * **Resource Friendly:** Automatically pauses animations and background updates when hidden or suspended (e.g., in page carousels), and cleans up map resources when not needed.
@@ -106,9 +107,10 @@ Configuration with all parameters and short explanation (see also table below)
         language: "auto",              // "auto" (uses MagicMirror language), "de", or "en"
         
         // --- System ---
-        animationSpeed: 2000,          // Duration of one frame in ms (2000ms recommended for smooth fade)
+        animationSpeed: 2000,          // Duration of one frameStep in ms
         loopEndDelay: 1500,            // Extra pause (ms) on the last forecast frame before restarting loop
-        updateInterval: 600000,        // Check Bright Sky radar API every 10 minutes
+        smoothAnimation: true,         // TRUE: fluid motion-morphed clouds (~18 FPS). FALSE: discrete frame stepping.
+        updateInterval: 600000,        // Check Bright Sky radar API every 10 minutes (auto-capped to 5 min while visible)
         logLevel: "ERROR"              // "NONE", "ERROR", "INFO", "DEBUG"
     }
 },
@@ -127,14 +129,15 @@ Configuration with all parameters and short explanation (see also table below)
 | `timePast` | Number | `60` | How many minutes into the past the radar should show. Max: 120. |
 | `timeFuture` | Number | `120` | How many minutes into the future the forecast should show. Max: 120. |
 | `frameStep` | Number | `10` | The minute increments between frames. Default is 10. Minimum is 5. |
-| `animationSpeed`| Number | `2000` | Milliseconds per frame. `2000` is highly recommended to allow the CSS cross-fade animation to look smooth. |
+| `animationSpeed`| Number | `2000` | Milliseconds per `frameStep` interval (controls overall playback speed in both smooth and discrete mode). |
 | `loopEndDelay`| Number | `1500` | Extra pause in milliseconds on the last forecast frame before the loop restarts (`0` disables the pause). |
-| `updateInterval`| Number | `600000` | How often (in milliseconds) to check the Bright Sky radar API for upcoming precipitation. Default is 10 minutes (`600000`). Minimum is 1 minute (`60000`). |
+| `smoothAnimation`| Boolean | `true` | Continuously morph and advect clouds between 5-minute frames for smooth motion (`false` steps discretely per `frameStep`). |
+| `updateInterval`| Number | `600000` | How often (in milliseconds) to check the Bright Sky radar API when hidden. Default is 10 minutes (`600000`); while visible, refreshes automatically at least every 5 minutes. Minimum is 1 minute (`60000`). |
 | `width` | String | `"350px"` | Width of the module container. |
 | `height` | String | `"350px"` | Height of the module container. |
 | `border` | String | `"none"` | CSS border property (e.g., `"2px solid #fff"`). |
 | `zoomLevel` | Number | `9` | Initial map zoom. (9-10 recommended for regional view). |
-| `cloudBlur` | Number | `12` | CSS blur applied to the radar layer. `0` shows the raw grid. Higher values create softer clouds. |
+| `cloudBlur` | Number | `12` | Value-space Gaussian smoothing strength applied to the raw radar grid before coloring (`0` = crisp bilinear interpolation only; higher values create softer cloud edges). |
 | `mapOpacity` | Number | `0.4` | Opacity (`0.0`–`1.0`) of the dark base map for mirror contrast fine-tuning. |
 | `radarOpacity` | Number | `0.7` | Opacity (`0.0`–`1.0`) of the radar cloud layer for mirror contrast fine-tuning. |
 | `mapTileUrl` | String | `"https://tile.openstreetmap.de/{z}/{x}/{y}.png"` | Custom XYZ map tile URL template (`{z}`, `{x}`, `{y}`). |
@@ -145,7 +148,7 @@ Configuration with all parameters and short explanation (see also table below)
 | `showCountdown`| Boolean | `true` | Show the real-time start/duration countdown (e.g. `Rain in ~15 Min (~40 Min)`) below the frame timestamp. |
 | `showRainChart`| Boolean | `true` | Show the 2-hour mini precipitation intensity sparkline bar chart for your exact location docked cleanly below the map. |
 | `showTimeline`| Boolean | `true` | Show the subtle animation progress bar with a `NOW` marker at the top edge above the timestamp (`false` hides it). |
-| `language` | String | `"auto"` | Module language. `"auto"` follows your MagicMirror's global `language` setting; set `"de"` or `"en"` to override it just for this module. |
+| `language` | String | `"auto"` | Module language. `"auto"` follows your MagicMirror's global `language` setting (automatically falling back to English for unsupported languages); set `"de"` or `"en"` to override it just for this module. |
 | `logLevel` | String | `"ERROR"` | Terminal output verbosity. Choose `"NONE"`, `"ERROR"`, `"INFO"`, or `"DEBUG"`. |
 
 <details>
@@ -170,7 +173,7 @@ OpenLayers uses a logarithmic scale for zoom levels. Depending on your preferenc
 
 This module relies on several amazing open data sources and open-source projects. By using this module, you agree to their respective terms of use:
 
-* **Weather & Radar Data:** Deutscher Wetterdienst (DWD). Data provided under the [Datenlizenz Deutschland – Namensnennung – Version 2.0 (`dl-de/by-2-0`)](https://www.govdata.de/dl-de/by-2-0) (radar imagery is visually softened/filtered via CSS for mirror display).
+* **Weather & Radar Data:** Deutscher Wetterdienst (DWD). Data provided under the [Datenlizenz Deutschland – Namensnennung – Version 2.0 (`dl-de/by-2-0`)](https://www.govdata.de/dl-de/by-2-0) (raw 1×1 km RV precipitation grids are spatially interpolated, advected, and color-mapped on Canvas for smooth mirror display).
 * **API Endpoint:** Weather & 5-minute radar queries are powered by the open-source [Bright Sky API](https://brightsky.dev/) (MIT License), serving official DWD Open Data.
 * **Base Map:** Map tiles by [FOSSGIS e.V.](https://www.fossgis.de/) ([CC-BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/)), map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) ([ODbL](https://opendatacommons.org/licenses/odbl/)) — [Report a map issue](https://www.openstreetmap.org/fixthemap). Please respect FOSSGIS fair-use guidelines; you can configure an alternative tile server via `mapTileUrl`.
 * **Map Engine:** Powered by [OpenLayers](https://openlayers.org/) (BSD-2-Clause License).
