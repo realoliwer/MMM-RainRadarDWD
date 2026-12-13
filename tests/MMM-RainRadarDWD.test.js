@@ -682,4 +682,40 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         assert.equal(scheduledTimeouts[scheduledTimeouts.length - 1].delay, 60000);
         mod.stopAnimation();
     });
+
+    it("enforces tile URL schemes, prototype-safe lookups, markerSymbol sanitization, and defensive ingestGrid bounds", async () => {
+        const { mod, logs, context } = createModuleHarness("en");
+        const lib = context.MMMRainRadarDWD;
+
+        // 1) mapTileUrl only allows http(s), blocking file://, javascript:, data:, and non-strings
+        assert.equal(lib.sanitizeTileUrlTemplate("file:///etc/passwd"), lib.DEFAULT_MAP_TILE_URL);
+        assert.equal(lib.sanitizeTileUrlTemplate("javascript:alert(1)"), lib.DEFAULT_MAP_TILE_URL);
+        assert.equal(lib.sanitizeTileUrlTemplate("data:image/png;base64,AA=="), lib.DEFAULT_MAP_TILE_URL);
+        assert.equal(lib.sanitizeTileUrlTemplate(12345), lib.DEFAULT_MAP_TILE_URL);
+        assert.equal(lib.sanitizeTileUrlTemplate("https://tiles.example/{z}/{x}/{y}.png"), "https://tiles.example/{z}/{x}/{y}.png");
+
+        // 2) Prototype keys (toString/constructor) never match lookup tables; unsafe markerSymbol is sanitized
+        mod.config = {
+            logLevel: "ERROR",
+            language: "toString",
+            markerSymbol: 'fa-home" onclick="evil()'
+        };
+        mod.start();
+        await mod.loadCustomTranslations();
+        assert.ok(logs.some(([lvl, msg]) => lvl === "ERROR" && msg.includes("Unsupported module language")));
+
+        mod.showRadar = true;
+        mod.currentPrecipType = "constructor";
+        assert.equal(mod.getPrecipNoun(), "Rain");
+        mod.updateDom();
+        const markerEl = mod.domRefs.mapStage.children.find(c => c.className === "rainradar-marker");
+        assert.equal(markerEl.children[0].className, "fas fa-home");
+
+        // 3) ingestGrid rejects out-of-bounds dimensions and invalid timestamps; corrupt base64 does not throw
+        const renderer = new lib.RadarCanvasRenderer(mod.config);
+        assert.equal(renderer.ingestGrid({ bbox: [0, 0, 1, 1], rows: -1, cols: 3, frames: [{ timestamp: new Date().toISOString(), mins: 0, b64: "" }] }, mod.domRefs.canvas, mod.domRefs.map), false);
+        assert.equal(renderer.ingestGrid({ bbox: [0, 0, 1, 1], rows: 99999, cols: 3, frames: [{ timestamp: new Date().toISOString(), mins: 0, b64: "" }] }, mod.domRefs.canvas, mod.domRefs.map), false);
+        assert.equal(renderer.ingestGrid({ bbox: [0, 0, 2, 2], rows: 3, cols: 3, frames: [{ timestamp: "not-a-date", mins: 0, b64: "" }] }, mod.domRefs.canvas, mod.domRefs.map), false);
+        assert.doesNotThrow(() => lib.decodeByteRleToMmH("!!!invalid-base64!!!", 9));
+    });
 });

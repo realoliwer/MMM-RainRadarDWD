@@ -8,6 +8,10 @@
     const SMOOTH_TICK_MS = 55;
     const MAX_SEARCH_RADIUS_KM = 50;
 
+    function hasOwn(obj, key) {
+        return Boolean(obj) && Object.prototype.hasOwnProperty.call(obj, key);
+    }
+
     function getMonotonicMs() {
         return typeof performance !== "undefined" && typeof performance.now === "function"
             ? performance.now()
@@ -123,7 +127,7 @@
                 }
             }
 
-            if (this.customTranslations && typeof this.customTranslations[key] === "string") {
+            if (hasOwn(this.customTranslations, key) && typeof this.customTranslations[key] === "string") {
                 return this.interpolateTemplate(this.customTranslations[key], vars);
             }
 
@@ -134,7 +138,7 @@
                 }
             }
 
-            const fallback = FALLBACK_TRANSLATIONS[key] ?? key;
+            const fallback = hasOwn(FALLBACK_TRANSLATIONS, key) ? FALLBACK_TRANSLATIONS[key] : key;
             return this.interpolateTemplate(fallback, vars);
         },
 
@@ -148,7 +152,7 @@
                 return;
             }
 
-            const relPath = SUPPORTED_TRANSLATIONS[lang];
+            const relPath = hasOwn(SUPPORTED_TRANSLATIONS, lang) ? SUPPORTED_TRANSLATIONS[lang] : null;
             if (!relPath) {
                 this.log("ERROR", `Unsupported module language '${this.config.language}'. Falling back to MagicMirror language.`);
                 this.customTranslations = null;
@@ -195,8 +199,8 @@
 
         log: function(level, message) {
             const configuredKey = String(this.config?.logLevel || "ERROR").toUpperCase();
-            const configLevel = LOG_LEVELS[configuredKey] ?? LOG_LEVELS.ERROR;
-            const msgLevel = LOG_LEVELS[level] ?? LOG_LEVELS.INFO;
+            const configLevel = hasOwn(LOG_LEVELS, configuredKey) ? LOG_LEVELS[configuredKey] : LOG_LEVELS.ERROR;
+            const msgLevel = hasOwn(LOG_LEVELS, level) ? LOG_LEVELS[level] : LOG_LEVELS.INFO;
 
             if (msgLevel <= configLevel) {
                 const prefix = `[${this.name}] `;
@@ -311,7 +315,11 @@
             markerEl.className = "rainradar-marker";
             markerEl.style.color = this.config.markerColor;
             const iconEl = document.createElement("i");
-            iconEl.className = `fas ${this.config.markerSymbol}`;
+            const safeMarkerSymbol = typeof this.config.markerSymbol === "string"
+                && /^[a-z0-9\s-]+$/i.test(this.config.markerSymbol.trim())
+                ? this.config.markerSymbol.trim()
+                : "fa-home";
+            iconEl.className = `fas ${safeMarkerSymbol}`;
             markerEl.appendChild(iconEl);
             mapStage.appendChild(markerEl);
 
@@ -783,7 +791,9 @@
                 sleet: ["SLEET_EXPECTED", "textSleetExpected"],
                 hail: ["HAIL_EXPECTED", "textHailExpected"]
             };
-            const [transKey, overrideKey] = keyMap[this.currentPrecipType] ?? keyMap.rain;
+            const [transKey, overrideKey] = hasOwn(keyMap, this.currentPrecipType)
+                ? keyMap[this.currentPrecipType]
+                : keyMap.rain;
             return this.t(transKey, null, overrideKey);
         },
 
@@ -794,7 +804,8 @@
                 sleet: "PRECIP_SLEET",
                 hail: "PRECIP_HAIL"
             };
-            return this.t(keyMap[this.currentPrecipType] ?? "PRECIP_RAIN");
+            const transKey = hasOwn(keyMap, this.currentPrecipType) ? keyMap[this.currentPrecipType] : "PRECIP_RAIN";
+            return this.t(transKey);
         },
 
         formatCountdownText: function() {

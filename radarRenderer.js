@@ -3,6 +3,9 @@
 
     const DEFAULT_MAP_TILE_URL = "https://tile.openstreetmap.de/{z}/{x}/{y}.png";
     const MAX_CANVAS_DIM = 240;
+    const MAX_GRID_ROWS = 1200;
+    const MAX_GRID_COLS = 1100;
+    const MAX_GRID_FRAMES = 120;
     const LUT_SIZE = 1024;
     const LUT_MAX_MMH = 35;
     const QUANT_MAX_MMH = 35;
@@ -70,6 +73,16 @@
         return fallback;
     }
 
+    function sanitizeTileUrlTemplate(url) {
+        if (typeof url === "string") {
+            const trimmed = url.trim();
+            if (/^https?:\/\//i.test(trimmed)) {
+                return trimmed;
+            }
+        }
+        return DEFAULT_MAP_TILE_URL;
+    }
+
     // Color stops matching the DWD intensity legend & 2h sparkline
     const COLOR_STOPS = [
         { mmh: 0.06, r: 0, g: 229, b: 255, a: 0.0 },
@@ -122,16 +135,20 @@
     }
 
     function base64ToBytes(base64Str) {
-        if (typeof atob === "function") {
-            const binary = atob(base64Str);
-            const bytes = new Uint8Array(binary.length);
-            for (let i = 0; i < binary.length; i++) {
-                bytes[i] = binary.charCodeAt(i);
+        try {
+            if (typeof atob === "function") {
+                const binary = atob(base64Str);
+                const bytes = new Uint8Array(binary.length);
+                for (let i = 0; i < binary.length; i++) {
+                    bytes[i] = binary.charCodeAt(i);
+                }
+                return bytes;
             }
-            return bytes;
-        }
-        if (typeof Buffer !== "undefined") {
-            return new Uint8Array(Buffer.from(base64Str, "base64"));
+            if (typeof Buffer !== "undefined") {
+                return new Uint8Array(Buffer.from(base64Str, "base64"));
+            }
+        } catch {
+            return new Uint8Array(0);
         }
         return new Uint8Array(0);
     }
@@ -330,7 +347,7 @@
         const minY = Math.max(0, Math.floor(centerTileY - halfTilesY));
         const maxY = Math.min(numTiles - 1, Math.floor(centerTileY + halfTilesY));
 
-        const tileUrlTemplate = config.mapTileUrl || DEFAULT_MAP_TILE_URL;
+        const tileUrlTemplate = sanitizeTileUrlTemplate(config.mapTileUrl);
         const isDark = config.darkMode !== false;
         const defaultOpacity = isDark ? 0.4 : 1.0;
         const mapOpacity = config.mapOpacity === null || config.mapOpacity === undefined
@@ -469,24 +486,37 @@
             }
 
             const { bbox, rows, cols, scale = 1, frames } = radarGrid;
+            if (!Number.isInteger(rows) || rows <= 0 || rows > MAX_GRID_ROWS
+                || !Number.isInteger(cols) || cols <= 0 || cols > MAX_GRID_COLS) {
+                return false;
+            }
+            const validBbox = Array.isArray(bbox) && bbox.length === 4 && bbox.every(Number.isFinite) ? bbox : null;
             const expectedLen = rows * cols;
             const prevBbox = this.radarBbox;
-            const bboxChanged = !prevBbox || !bbox
-                || prevBbox[0] !== bbox[0] || prevBbox[1] !== bbox[1]
-                || prevBbox[2] !== bbox[2] || prevBbox[3] !== bbox[3]
-                || this.gridScale !== scale;
+            const safeScale = Math.max(1, Number(scale) || 1);
+            const bboxChanged = !prevBbox || !validBbox
+                || prevBbox[0] !== validBbox[0] || prevBbox[1] !== validBbox[1]
+                || prevBbox[2] !== validBbox[2] || prevBbox[3] !== validBbox[3]
+                || this.gridScale !== safeScale;
 
-            this.radarBbox = bbox;
+            this.radarBbox = validBbox;
             this.gridRows = rows;
             this.gridCols = cols;
-            this.gridScale = Math.max(1, Number(scale) || 1);
+            this.gridScale = safeScale;
             this.colorLut = buildColorLut(this.config.radarOpacity);
+
+            const validFrames = frames
+                .slice(0, MAX_GRID_FRAMES)
+                .filter(f => f && Number.isFinite(new Date(f.timestamp).getTime()));
+            if (validFrames.length === 0) {
+                return false;
+            }
 
             const useDiscreteStep = !this.config.smoothAnimation;
             const stepMins = Math.max(5, Math.round((Number(this.config.frameStep) || 10) / 5) * 5);
             const selectedFrames = useDiscreteStep
-                ? frames.filter((f, idx) => idx === 0 || idx === frames.length - 1 || f.mins % stepMins === 0)
-                : frames;
+                ? validFrames.filter((f, idx) => idx === 0 || idx === validFrames.length - 1 || f.mins % stepMins === 0)
+                : validFrames;
 
             // Scale spatial blur down proportionally when grid is downsampled (country zoom).
             const effectiveBlur = this.gridScale > 1
@@ -612,6 +642,7 @@
     globalThis.MMMRainRadarDWD = {
         DEFAULT_MAP_TILE_URL,
         clampOpacity,
+        sanitizeTileUrlTemplate,
         lonLatToDwdPixel,
         buildColorLut,
         decodeByteRleToMmH,

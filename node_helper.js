@@ -19,8 +19,12 @@ const MAX_OUTPUT_GRID_DIM = 220;
 const QUANT_MAX_MMH = 35;
 const VISIBLE_POLL_INTERVAL_MS = 5 * 60 * 1000;
 const MAX_UPDATE_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const MAX_INSTANCES = 20;
+const MAX_RADAR_FRAMES = 120;
 const DWD_GRID_MAX_ROW = 1199;
 const DWD_GRID_MAX_COL = 1099;
+const MAX_DWD_ROWS = DWD_GRID_MAX_ROW + 1;
+const MAX_DWD_COLS = DWD_GRID_MAX_COL + 1;
 const VALID_PRECIP_CONDITIONS = new Set(["rain", "snow", "sleet", "hail"]);
 
 // Exact DWD RADOLAN / RV Polar-Stereographic constants for wide-zoom bbox computation
@@ -91,8 +95,12 @@ module.exports = NodeHelper.create({
     },
 
     getOrCreateInstance: function(instanceId = "default") {
-        const key = String(instanceId || "default");
+        const key = String(instanceId || "default").slice(0, 128);
         if (!this.instances.has(key)) {
+            if (this.instances.size >= MAX_INSTANCES) {
+                this.log("ERROR", `[${key}] Maximum instance limit (${MAX_INSTANCES}) reached. Ignoring new instance.`);
+                return null;
+            }
             this.instances.set(key, {
                 instanceId: key,
                 config: null,
@@ -122,8 +130,12 @@ module.exports = NodeHelper.create({
     log: function(level, message, config = null) {
         const activeConfig = config || this.instances?.values().next().value?.config;
         const configuredKey = String(activeConfig?.logLevel || "ERROR").toUpperCase();
-        const configLevel = LOG_LEVELS[configuredKey] ?? LOG_LEVELS.ERROR;
-        const msgLevel = LOG_LEVELS[level] ?? LOG_LEVELS.INFO;
+        const configLevel = Object.prototype.hasOwnProperty.call(LOG_LEVELS, configuredKey)
+            ? LOG_LEVELS[configuredKey]
+            : LOG_LEVELS.ERROR;
+        const msgLevel = Object.prototype.hasOwnProperty.call(LOG_LEVELS, level)
+            ? LOG_LEVELS[level]
+            : LOG_LEVELS.INFO;
 
         if (msgLevel <= configLevel) {
             const prefix = `[${this.name || "MMM-RainRadarDWD"}] `;
@@ -139,9 +151,10 @@ module.exports = NodeHelper.create({
     },
 
     socketNotificationReceived: function(notification, payload) {
-        if (notification === "CONFIG" && payload) {
+        if (notification === "CONFIG" && payload && typeof payload === "object" && !Array.isArray(payload)) {
             const instanceId = payload.instanceId || "default";
             const state = this.getOrCreateInstance(instanceId);
+            if (!state) return;
             state.config = payload;
             state.retryAttempts = 0;
             state.lastShown = false;
@@ -224,9 +237,12 @@ module.exports = NodeHelper.create({
      * into a flat Uint16Array of length rows * cols (values in 0.01 mm / 5 min).
      */
     decodePrecipitationGrid: function(precipField, rows, cols) {
-        const expectedLen = rows * cols;
+        const safeRows = Math.max(1, Math.min(Math.trunc(Number(rows) || 1), MAX_DWD_ROWS));
+        const safeCols = Math.max(1, Math.min(Math.trunc(Number(cols) || 1), MAX_DWD_COLS));
+        const expectedLen = safeRows * safeCols;
         if (typeof precipField === "string") {
-            const rawBuf = zlib.inflateSync(Buffer.from(precipField, "base64"));
+            const maxOutputLength = Math.max(1024, expectedLen * 2);
+            const rawBuf = zlib.inflateSync(Buffer.from(precipField, "base64"), { maxOutputLength });
             const values = new Uint16Array(expectedLen);
             const count = Math.min(expectedLen, Math.floor(rawBuf.length / 2));
             for (let i = 0; i < count; i++) {
@@ -238,13 +254,13 @@ module.exports = NodeHelper.create({
         const values = new Uint16Array(expectedLen);
         if (Array.isArray(precipField)) {
             let idx = 0;
-            for (let r = 0; r < rows; r++) {
+            for (let r = 0; r < safeRows; r++) {
                 const row = precipField[r];
                 if (!Array.isArray(row)) {
-                    idx += cols;
+                    idx += safeCols;
                     continue;
                 }
-                for (let c = 0; c < cols; c++) {
+                for (let c = 0; c < safeCols; c++) {
                     const v = row[c];
                     values[idx++] = typeof v === "number" && v > 0 ? Math.min(65535, Math.round(v)) : 0;
                 }
@@ -353,19 +369,20 @@ module.exports = NodeHelper.create({
             throw new Error(`Radar API status ${res.status}`);
         }
         const data = await res.json();
-        const bbox = Array.isArray(data.bbox) && data.bbox.length === 4
+        const isValidBbox = Array.isArray(data.bbox) && data.bbox.length === 4 && data.bbox.every(Number.isFinite);
+        const bbox = isValidBbox
             ? data.bbox
             : (query.mode === "bbox" ? query.bbox : null);
-        const rawFrames = Array.isArray(data.radar) ? data.radar : [];
+        const rawFrames = Array.isArray(data.radar) ? data.radar.slice(0, MAX_RADAR_FRAMES) : [];
         let rows = 1;
         let cols = 1;
 
         if (bbox) {
-            rows = Math.max(1, bbox[2] - bbox[0] + 1);
-            cols = Math.max(1, bbox[3] - bbox[1] + 1);
+            rows = Math.max(1, Math.min(Math.trunc(bbox[2] - bbox[0] + 1), MAX_DWD_ROWS));
+            cols = Math.max(1, Math.min(Math.trunc(bbox[3] - bbox[1] + 1), MAX_DWD_COLS));
         } else if (rawFrames.length > 0 && Array.isArray(rawFrames[0].precipitation_5)) {
-            rows = Math.max(1, rawFrames[0].precipitation_5.length);
-            cols = Math.max(1, Array.isArray(rawFrames[0].precipitation_5[0]) ? rawFrames[0].precipitation_5[0].length : 1);
+            rows = Math.max(1, Math.min(rawFrames[0].precipitation_5.length, MAX_DWD_ROWS));
+            cols = Math.max(1, Math.min(Array.isArray(rawFrames[0].precipitation_5[0]) ? rawFrames[0].precipitation_5[0].length : 1, MAX_DWD_COLS));
         }
 
         const frames = rawFrames.map(frame => ({

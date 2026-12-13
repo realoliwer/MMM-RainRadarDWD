@@ -489,4 +489,45 @@ describe("node_helper.js", () => {
         helper.stop();
         assert.equal(helper.instances.size, 0);
     });
+
+    it("hardens against zlib decompression bombs, oversized bbox/frames, invalid CONFIG payloads, and instance flooding", async () => {
+        // 1) Zlib decompression bomb exceeding maxOutputLength throws cleanly instead of OOM
+        const bombB64 = zlib.deflateSync(Buffer.alloc(100000)).toString("base64");
+        assert.throws(() => helper.decodePrecipitationGrid(bombB64, 3, 3));
+
+        // 2) Oversized bbox and excessive frame arrays are bounded safely
+        global.fetch = async () => ({
+            ok: true,
+            json: async () => ({
+                bbox: [0, 0, 1000000, 1000000],
+                radar: Array.from({ length: 150 }, (_, i) => ({
+                    timestamp: new Date(Date.now() + i * 60000).toISOString(),
+                    precipitation_5: []
+                }))
+            })
+        });
+        const res = await helper.fetchRadarData(
+            53.5511,
+            9.9937,
+            { mode: "distance", distanceMeters: 0 },
+            new Date().toISOString(),
+            new Date().toISOString(),
+            { logLevel: "NONE" }
+        );
+        assert.equal(res.rows, 1200);
+        assert.equal(res.cols, 1100);
+        assert.equal(res.frames.length, 120);
+
+        // 3) Malformed CONFIG payloads (primitives/arrays) are ignored
+        helper.socketNotificationReceived("CONFIG", "not-an-object");
+        helper.socketNotificationReceived("CONFIG", ["not-an-object"]);
+        assert.equal(helper.instances.size, 0);
+
+        // 4) Instance map is capped at 20 instances to prevent Socket.IO timer exhaustion
+        for (let i = 0; i < 25; i++) {
+            helper.getOrCreateInstance(`inst_${i}`);
+        }
+        assert.equal(helper.instances.size, 20);
+        assert.equal(helper.getOrCreateInstance("inst_overflow"), null);
+    });
 });
