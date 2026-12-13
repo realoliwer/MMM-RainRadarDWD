@@ -69,7 +69,9 @@ function createModuleHarness(mirrorLanguage = "en", identifier = "module_1_MMM-R
     const logs = [];
     const sentSockets = [];
     const stats = {
-        observerDisconnected: 0
+        observerDisconnected: 0,
+        observerCallbacks: [],
+        updateDomCalls: 0
     };
 
     const mirrorDict = mirrorLanguage === "de" ? deTranslations : (mirrorLanguage === "en" ? enTranslations : {});
@@ -115,6 +117,10 @@ function createModuleHarness(mirrorLanguage = "en", identifier = "module_1_MMM-R
             createTextNode: (t) => ({ nodeType: 3, textContent: t })
         },
         ResizeObserver: class {
+            constructor(cb) {
+                this._cb = cb;
+                stats.observerCallbacks.push(cb);
+            }
             observe() {}
             disconnect() { stats.observerDisconnected++; }
         },
@@ -136,6 +142,7 @@ function createModuleHarness(mirrorLanguage = "en", identifier = "module_1_MMM-R
                         return tmpl.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
                     },
                     updateDom() {
+                        stats.updateDomCalls++;
                         this.lastDom = this.getDom();
                     }
                 }, def);
@@ -615,5 +622,64 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
             mod.domRefs.map
         );
         assert.deepEqual(discreteRenderer.radarFrames.map(f => f.mins), [0, 10, 20]);
+    });
+
+    it("skips redundant updateDom when already hidden, ignores unchanged/hidden ResizeObserver callbacks, and clamps timer bounds", () => {
+        const { mod, scheduledTimeouts, stats } = createModuleHarness("en");
+        mod.config = {
+            logLevel: "NONE",
+            smoothAnimation: false,
+            animationSpeed: 999999999999,
+            loopEndDelay: 999999999999
+        };
+        mod.start();
+
+        // Repeated show:false while already hidden must NOT call updateDom()
+        const domCallsBefore = stats.updateDomCalls;
+        mod.socketNotificationReceived("SHOW_RADAR", { instanceId: mod.identifier, show: false });
+        assert.equal(stats.updateDomCalls, domCallsBefore);
+
+        // Show radar & initialize basemap + observer
+        mod.showRadar = true;
+        mod.updateDom();
+        mod.initBasemapAndObserver();
+        const initialTileLayer = mod.domRefs.map.children[0];
+        const observerCb = stats.observerCallbacks[stats.observerCallbacks.length - 1];
+
+        // 1) Initial W3C ResizeObserver callback with unchanged size -> ignored (keeps existing tiles)
+        observerCb();
+        assert.strictEqual(mod.domRefs.map.children[0], initialTileLayer);
+
+        // 2) Hidden/0x0 size or suspended -> ignored
+        mod.domRefs.map.clientWidth = 0;
+        observerCb();
+        assert.strictEqual(mod.domRefs.map.children[0], initialTileLayer);
+
+        mod.domRefs.map.clientWidth = 420;
+        mod.suspend();
+        observerCb();
+        assert.strictEqual(mod.domRefs.map.children[0], initialTileLayer);
+
+        // 3) Real resize while visible -> re-renders tiles
+        mod.resume();
+        observerCb();
+        assert.notStrictEqual(mod.domRefs.map.children[0], initialTileLayer);
+
+        // 4) Extreme animationSpeed / loopEndDelay clamped to 60s max (no 32-bit timer overflow)
+        const baseMs = Date.UTC(2026, 11, 13, 10, 0, 0);
+        const emptyB64 = Buffer.from([0, 9]).toString("base64");
+        mod.pendingRadarGrid = {
+            bbox: [303, 542, 305, 544],
+            rows: 3,
+            cols: 3,
+            scale: 1,
+            frames: [
+                { timestamp: new Date(baseMs).toISOString(), mins: 0, b64: emptyB64 },
+                { timestamp: new Date(baseMs + 10 * 60000).toISOString(), mins: 10, b64: emptyB64 }
+            ]
+        };
+        mod.applyRadarUpdate();
+        assert.equal(scheduledTimeouts[scheduledTimeouts.length - 1].delay, 60000);
+        mod.stopAnimation();
     });
 });

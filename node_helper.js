@@ -18,6 +18,7 @@ const MIN_MAP_DISTANCE_METERS = 20000;
 const MAX_OUTPUT_GRID_DIM = 220;
 const QUANT_MAX_MMH = 35;
 const VISIBLE_POLL_INTERVAL_MS = 5 * 60 * 1000;
+const MAX_UPDATE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const DWD_GRID_MAX_ROW = 1199;
 const DWD_GRID_MAX_COL = 1099;
 const VALID_PRECIP_CONDITIONS = new Set(["rain", "snow", "sleet", "hail"]);
@@ -169,7 +170,10 @@ module.exports = NodeHelper.create({
         if (state.updateTimer) {
             clearInterval(state.updateTimer);
         }
-        const configuredInterval = Math.max(Number(state.config?.updateInterval) || 600000, 60000);
+        const configuredInterval = Math.min(
+            Math.max(Number(state.config?.updateInterval) || 600000, 60000),
+            MAX_UPDATE_INTERVAL_MS
+        );
         // When the radar is visible, cap polling at 5 minutes to stay aligned with DWD 5-min updates.
         const interval = isVisible ? Math.min(configuredInterval, VISIBLE_POLL_INTERVAL_MS) : configuredInterval;
         this.log("DEBUG", `[${state.instanceId}] Polling interval set to ${Math.round(interval / 1000)}s (visible=${isVisible}).`, state.config);
@@ -506,7 +510,7 @@ module.exports = NodeHelper.create({
                     isAreaWet: isAboveThreshold(areaRaw, areaRateMmH)
                 };
             })
-            .filter(slot => Number.isFinite(slot.timestampMs) && slot.timestampMs >= activeStartMs)
+            .filter(slot => Number.isFinite(slot.timestampMs) && slot.timestampMs > activeStartMs)
             .sort((a, b) => a.timestampMs - b.timestampMs);
 
         const rainTimeline = slots

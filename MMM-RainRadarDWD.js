@@ -577,6 +577,9 @@
                     }
                 }
             } else {
+                if (!this.showRadar) {
+                    return;
+                }
                 this.showRadar = false;
                 this.currentPrecipType = null;
                 this.rainSummary = null;
@@ -616,9 +619,16 @@
                     this.observedMapEl = null;
                 }
                 if (!this.resizeObserver) {
+                    let lastW = mapContainer.clientWidth;
+                    let lastH = mapContainer.clientHeight;
                     this.resizeObserver = new ResizeObserver(() => {
-                        if (!this.showRadar || !this.domRefs.map) return;
-                        this.log("DEBUG", "Map container resized. Refreshing OSM tiles and radar canvas.");
+                        if (!this.showRadar || this.isSuspended || !this.domRefs.map) return;
+                        const w = this.domRefs.map.clientWidth;
+                        const h = this.domRefs.map.clientHeight;
+                        if (w <= 0 || h <= 0 || (w === lastW && h === lastH)) return;
+                        lastW = w;
+                        lastH = h;
+                        this.log("DEBUG", `Map container resized (${w}x${h}). Refreshing OSM tiles and radar canvas.`);
                         lib.renderOsmBasemap(this.domRefs.map, this.config);
                         if (this.renderer && this.domRefs.canvas && this.renderer.radarBbox) {
                             this.renderer.buildProjectionLut(this.domRefs.canvas, this.domRefs.map);
@@ -876,8 +886,8 @@
                 return;
             }
 
-            const baseSpeedMs = Math.max(200, Number(this.config.animationSpeed) || 2000);
-            const endDelay = Math.max(0, Number(this.config.loopEndDelay) || 0);
+            const baseSpeedMs = Math.min(Math.max(200, Number(this.config.animationSpeed) || 2000), 60000);
+            const endDelay = Math.min(Math.max(0, Number(this.config.loopEndDelay) || 0), 60000);
 
             // Discrete stepping mode
             if (!this.config.smoothAnimation) {

@@ -451,6 +451,41 @@ describe("node_helper.js", () => {
         // Non-string logLevel does not throw
         assert.doesNotThrow(() => helper.log("ERROR", "safe", { logLevel: 2 }));
 
+        // Expired slot at exact nowMs - 5 min boundary is excluded by strict > activeStartMs
+        const exactBoundaryMs = Date.UTC(2026, 11, 13, 10, 0, 0);
+        const boundaryResult = helper.analyzeRadarFrames(
+            {
+                rows: 3,
+                cols: 3,
+                latlonPosition: { x: 1, y: 1 },
+                frames: [
+                    { timestamp: new Date(exactBoundaryMs - 5 * 60000).toISOString(), values: new Uint16Array([0, 0, 0, 0, 20, 0, 0, 0, 0]) },
+                    { timestamp: new Date(exactBoundaryMs).toISOString(), values: new Uint16Array(9) }
+                ]
+            },
+            exactBoundaryMs,
+            120,
+            0.1,
+            0
+        );
+        assert.equal(boundaryResult.hasPrecipitation, false);
+        assert.equal(boundaryResult.rainTimeline.length, 1);
+
+        // Huge updateInterval is capped safely (prevents Node 32-bit timer overflow to 1ms)
+        let capturedDelay = null;
+        const origSetInterval = global.setInterval;
+        const origClearInterval = global.clearInterval;
+        global.setInterval = (fn, delay) => { capturedDelay = delay; return 123; };
+        global.clearInterval = () => {};
+        try {
+            const hugeState = configureInstance({ updateInterval: 999999999999, logLevel: "NONE" }, "huge_interval");
+            helper.scheduleRegularUpdates(hugeState, false);
+            assert.equal(capturedDelay, 24 * 60 * 60 * 1000);
+        } finally {
+            global.setInterval = origSetInterval;
+            global.clearInterval = origClearInterval;
+        }
+
         helper.stop();
         assert.equal(helper.instances.size, 0);
     });
