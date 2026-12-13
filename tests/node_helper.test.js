@@ -537,4 +537,64 @@ describe("node_helper.js", () => {
             assert.doesNotThrow(() => helper.computeViewportQuery({ lat: v, lon: v, zoomLevel: v, width: v, height: v, rainSearchRadius: v }));
         }
     });
+
+    it("enforces redirect:error, Content-Type & streaming byte limits in fetchJsonSafe and prevents post-stop zombie timers", async () => {
+        // 1) Verifies redirect: "error" option and rejects HTML captive portals
+        let capturedOpts = null;
+        global.fetch = async (url, opts) => {
+            capturedOpts = opts;
+            return {
+                ok: true,
+                headers: { get: (k) => (k === "content-type" ? "text/html; charset=utf-8" : null) },
+                json: async () => ({})
+            };
+        };
+        await assert.rejects(() => helper.fetchJsonSafe("https://api.brightsky.dev/radar", 1024, "Radar API"), /unexpected content-type/);
+        assert.equal(capturedOpts.redirect, "error");
+
+        // 2) Rejects oversized Content-Length and oversized streaming body (calling reader.cancel)
+        global.fetch = async () => ({
+            ok: true,
+            headers: { get: (k) => (k === "content-length" ? "9999999" : "application/json") },
+            json: async () => ({})
+        });
+        await assert.rejects(() => helper.fetchJsonSafe("https://api.brightsky.dev/radar", 1024, "Radar API"), /exceeds size limit/);
+
+        let readerCancelled = false;
+        global.fetch = async () => ({
+            ok: true,
+            headers: { get: (k) => (k === "content-type" ? "application/json" : null) },
+            body: {
+                getReader: () => ({
+                    read: async () => ({ done: false, value: new Uint8Array(2048) }),
+                    cancel: async () => { readerCancelled = true; },
+                    releaseLock() {}
+                })
+            }
+        });
+        await assert.rejects(() => helper.fetchJsonSafe("https://api.brightsky.dev/radar", 1024, "Radar API"), /exceeds size limit/);
+        assert.equal(readerCancelled, true);
+
+        // 3) Rejects non-object JSON (null/array) and overlong base64 precipitation_5
+        global.fetch = async () => ({ ok: true, json: async () => null });
+        await assert.rejects(() => helper.fetchJsonSafe("https://api.brightsky.dev/radar", 1024, "Radar API"), /invalid JSON payload/);
+        assert.throws(() => helper.decodePrecipitationGrid("A".repeat(5000), 3, 3), /exceeds maximum allowed size/);
+
+        // 4) Calling stop() while checkWeather() is awaiting fetch leaves zero zombie timers or notifications
+        let resolveSlowFetch;
+        const slowFetchPromise = new Promise(resolve => { resolveSlowFetch = resolve; });
+        global.fetch = async () => {
+            await slowFetchPromise;
+            return { ok: false, status: 500 };
+        };
+        notifications.length = 0;
+        const state = configureInstance({ lat: 53.5511, lon: 9.9937, logLevel: "NONE" }, "stopping_inst");
+        const inFlight = helper.checkWeather("stopping_inst");
+        helper.stop();
+        resolveSlowFetch();
+        await inFlight;
+        assert.equal(state.updateTimer, null);
+        assert.equal(state.retryTimer, null);
+        assert.equal(notifications.length, 0);
+    });
 });

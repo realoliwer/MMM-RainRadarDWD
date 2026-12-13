@@ -21,6 +21,8 @@ const VISIBLE_POLL_INTERVAL_MS = 5 * 60 * 1000;
 const MAX_UPDATE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const MAX_INSTANCES = 20;
 const MAX_RADAR_FRAMES = 120;
+const MAX_RADAR_RESPONSE_BYTES = 10 * 1024 * 1024;
+const MAX_WEATHER_RESPONSE_BYTES = 1 * 1024 * 1024;
 const DWD_GRID_MAX_ROW = 1199;
 const DWD_GRID_MAX_COL = 1099;
 const MAX_DWD_ROWS = DWD_GRID_MAX_ROW + 1;
@@ -127,6 +129,10 @@ module.exports = NodeHelper.create({
         }
     },
 
+    isInstanceActive: function(state) {
+        return Boolean(state && this.instances && this.instances.get(state.instanceId) === state);
+    },
+
     log: function(level, message, config = null) {
         const activeConfig = config || this.instances?.values().next().value?.config;
         const configuredKey = String(activeConfig?.logLevel || "ERROR").toUpperCase();
@@ -180,6 +186,7 @@ module.exports = NodeHelper.create({
     },
 
     scheduleRegularUpdates: function(state, isVisible) {
+        if (!this.isInstanceActive(state)) return;
         if (state.updateTimer) {
             clearInterval(state.updateTimer);
         }
@@ -242,6 +249,9 @@ module.exports = NodeHelper.create({
         const expectedLen = safeRows * safeCols;
         if (typeof precipField === "string") {
             const maxOutputLength = Math.max(1024, expectedLen * 2);
+            if (precipField.length > maxOutputLength * 2) {
+                throw new Error("Compressed radar grid exceeds maximum allowed size");
+            }
             const rawBuf = zlib.inflateSync(Buffer.from(precipField, "base64"), { maxOutputLength });
             const values = new Uint16Array(expectedLen);
             const count = Math.min(expectedLen, Math.floor(rawBuf.length / 2));
@@ -340,6 +350,64 @@ module.exports = NodeHelper.create({
     },
 
     /**
+     * Fetches JSON from Bright Sky with SSRF redirect blocking, Content-Type validation,
+     * and streaming byte-size limits to prevent memory-exhaustion DoS.
+     */
+    fetchJsonSafe: async function(url, maxBytes, label) {
+        const res = await fetch(url, {
+            headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
+            redirect: "error",
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+        });
+        if (!res.ok) {
+            throw new Error(`${label} status ${res.status}`);
+        }
+
+        const headers = res.headers;
+        if (headers && typeof headers.get === "function") {
+            const contentType = headers.get("content-type");
+            if (contentType && !contentType.toLowerCase().includes("json")) {
+                throw new Error(`${label} unexpected content-type`);
+            }
+            const contentLength = Number(headers.get("content-length"));
+            if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+                throw new Error(`${label} response exceeds size limit`);
+            }
+        }
+
+        let data;
+        if (res.body && typeof res.body.getReader === "function") {
+            const reader = res.body.getReader();
+            const chunks = [];
+            let totalBytes = 0;
+            try {
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    totalBytes += value.byteLength;
+                    if (totalBytes > maxBytes) {
+                        await reader.cancel();
+                        throw new Error(`${label} response exceeds size limit`);
+                    }
+                    chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+                }
+            } finally {
+                if (typeof reader.releaseLock === "function") {
+                    reader.releaseLock();
+                }
+            }
+            data = JSON.parse(Buffer.concat(chunks, totalBytes).toString("utf8"));
+        } else {
+            data = await res.json();
+        }
+
+        if (!data || typeof data !== "object" || Array.isArray(data)) {
+            throw new Error(`${label} invalid JSON payload`);
+        }
+        return data;
+    },
+
+    /**
      * Fetches 5-minute DWD RV radar data from Bright Sky /radar in a single compressed request.
      * Supports either distance-based queries (<= 200 km) or bbox queries (country-wide zoom <= 6).
      */
@@ -362,19 +430,14 @@ module.exports = NodeHelper.create({
         const url = `${BRIGHTSKY_RADAR_URL}?${params.toString()}`;
         this.log("DEBUG", `[Radar] URL: ${url}`, config);
 
-        const res = await fetch(url, {
-            headers: { "User-Agent": USER_AGENT },
-            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
-        });
-        if (!res.ok) {
-            throw new Error(`Radar API status ${res.status}`);
-        }
-        const data = await res.json();
+        const data = await this.fetchJsonSafe(url, MAX_RADAR_RESPONSE_BYTES, "Radar API");
         const isValidBbox = Array.isArray(data.bbox) && data.bbox.length === 4 && data.bbox.every(Number.isFinite);
         const bbox = isValidBbox
             ? data.bbox
             : (query.mode === "bbox" ? query.bbox : null);
-        const rawFrames = Array.isArray(data.radar) ? data.radar.slice(0, MAX_RADAR_FRAMES) : [];
+        const rawFrames = Array.isArray(data.radar)
+            ? data.radar.slice(0, MAX_RADAR_FRAMES).filter(f => f && typeof f === "object")
+            : [];
         let rows = 1;
         let cols = 1;
 
@@ -418,21 +481,14 @@ module.exports = NodeHelper.create({
         this.log("DEBUG", `[Weather] Fetching precipitation type from ${url}`, config);
 
         try {
-            const res = await fetch(url, {
-                headers: { "User-Agent": USER_AGENT },
-                signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
-            });
-            if (!res.ok) {
-                throw new Error(`Status ${res.status}`);
-            }
-            const data = await res.json();
+            const data = await this.fetchJsonSafe(url, MAX_WEATHER_RESPONSE_BYTES, "Weather API");
             const records = Array.isArray(data.weather) ? data.weather : [];
 
             let bestMatch = null;
             let bestDelta = Infinity;
 
             for (const rec of records) {
-                if (!VALID_PRECIP_CONDITIONS.has(rec.condition)) continue;
+                if (!rec || typeof rec !== "object" || !VALID_PRECIP_CONDITIONS.has(rec.condition)) continue;
                 const delta = Math.abs(new Date(rec.timestamp).getTime() - targetTimestampMs);
                 if (delta < bestDelta) {
                     bestDelta = delta;
@@ -580,7 +636,7 @@ module.exports = NodeHelper.create({
                     continuesBeyondForecast: false,
                     peakRateMmH: peakAreaRateMmH,
                     firstTimestampMs: firstAreaWet.timestampMs,
-                    firstTimestamp: firstAreaWet.timestamp
+                    firstTimestamp: new Date(firstAreaWet.timestampMs).toISOString()
                 },
                 rainTimeline,
                 stats
@@ -622,7 +678,7 @@ module.exports = NodeHelper.create({
                 continuesBeyondForecast,
                 peakRateMmH,
                 firstTimestampMs: firstWet.timestampMs,
-                firstTimestamp: firstWet.timestamp
+                firstTimestamp: new Date(firstWet.timestampMs).toISOString()
             },
             rainTimeline,
             stats
@@ -656,7 +712,7 @@ module.exports = NodeHelper.create({
                 outRows = ds.rows;
                 outCols = ds.cols;
                 return {
-                    timestamp: f.timestamp,
+                    timestamp: new Date(f.timestampMs).toISOString(),
                     mins: Math.round((f.timestampMs - baseNowMs) / 60000),
                     b64: this.quantizeAndByteRleEncode(ds.values)
                 };
@@ -679,6 +735,7 @@ module.exports = NodeHelper.create({
     },
 
     scheduleRetry: function(state) {
+        if (!this.isInstanceActive(state)) return;
         if (state.retryTimer) {
             clearTimeout(state.retryTimer);
         }
@@ -768,6 +825,10 @@ module.exports = NodeHelper.create({
                 }
             }
 
+            if (!this.isInstanceActive(state)) {
+                return;
+            }
+
             if (radarData.frames.length === 0) {
                 this.log(
                     "ERROR",
@@ -781,6 +842,9 @@ module.exports = NodeHelper.create({
             let precipType = null;
             if (analysis.hasPrecipitation) {
                 precipType = await this.fetchPrecipitationType(parsedLat, parsedLon, analysis.rainSummary.firstTimestampMs, config);
+                if (!this.isInstanceActive(state)) {
+                    return;
+                }
             }
 
             const shouldShow = alwaysVisible || analysis.hasPrecipitation;
@@ -839,6 +903,9 @@ module.exports = NodeHelper.create({
                 radarGrid
             });
         } catch (error) {
+            if (!this.isInstanceActive(state)) {
+                return;
+            }
             this.log("ERROR", `[${state.instanceId}] Radar check failed: ${error.message}`, config);
             this.scheduleRetry(state);
         } finally {

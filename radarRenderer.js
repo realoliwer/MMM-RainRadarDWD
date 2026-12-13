@@ -384,10 +384,10 @@
                 const wrappedX = ((tx % numTiles) + numTiles) % numTiles;
                 const sub = subdomains[Math.abs(tx + ty) % subdomains.length];
                 const url = tileUrlTemplate
-                    .replace("{s}", sub)
-                    .replace("{z}", String(tileZoom))
-                    .replace("{x}", String(wrappedX))
-                    .replace("{y}", String(ty));
+                    .replaceAll("{s}", sub)
+                    .replaceAll("{z}", String(tileZoom))
+                    .replaceAll("{x}", String(wrappedX))
+                    .replaceAll("{y}", String(ty));
 
                 const img = document.createElement("img");
                 img.className = "rainradar-tile";

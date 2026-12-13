@@ -168,7 +168,11 @@
                 if (!res.ok) {
                     throw new Error(`Status ${res.status}`);
                 }
-                this.customTranslations = await res.json();
+                const parsed = await res.json();
+                if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+                    throw new Error("Invalid translation JSON");
+                }
+                this.customTranslations = parsed;
                 this.log("DEBUG", `Loaded custom module language override: '${lang}'.`);
                 this.refreshTranslatedLabels();
             } catch (error) {
