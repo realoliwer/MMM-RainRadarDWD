@@ -68,13 +68,13 @@ function parseValidCoordinate(value, min, max) {
 
 function parsePixelDimension(value, fallback = 350) {
     if (typeof value === "number" && Number.isFinite(value) && value > 0) {
-        return value;
+        return Math.min(value, 4096);
     }
     if (typeof value === "string") {
         const match = value.trim().match(/^(\d+(?:\.\d+)?)\s*px$/i);
         if (match) {
             const parsed = Number(match[1]);
-            if (Number.isFinite(parsed) && parsed > 0) return parsed;
+            if (Number.isFinite(parsed) && parsed > 0) return Math.min(parsed, 4096);
         }
     }
     return fallback;
@@ -274,19 +274,20 @@ module.exports = NodeHelper.create({
      * using block average weighted slightly toward peak so thin rain fronts remain visible.
      */
     downsampleGrid: function(values, rows, cols, scale) {
-        if (scale <= 1) {
+        const safeScale = Number.isFinite(Number(scale)) ? Math.floor(Number(scale)) : 1;
+        if (safeScale <= 1) {
             return { values, rows, cols };
         }
-        const outRows = Math.ceil(rows / scale);
-        const outCols = Math.ceil(cols / scale);
+        const outRows = Math.ceil(rows / safeScale);
+        const outCols = Math.ceil(cols / safeScale);
         const out = new Uint16Array(outRows * outCols);
 
         for (let or = 0; or < outRows; or++) {
-            const rStart = or * scale;
-            const rEnd = Math.min(rows, rStart + scale);
+            const rStart = or * safeScale;
+            const rEnd = Math.min(rows, rStart + safeScale);
             for (let oc = 0; oc < outCols; oc++) {
-                const cStart = oc * scale;
-                const cEnd = Math.min(cols, cStart + scale);
+                const cStart = oc * safeScale;
+                const cEnd = Math.min(cols, cStart + safeScale);
                 let sum = 0;
                 let max = 0;
                 let count = 0;

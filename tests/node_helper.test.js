@@ -529,5 +529,12 @@ describe("node_helper.js", () => {
         }
         assert.equal(helper.instances.size, 20);
         assert.equal(helper.getOrCreateInstance("inst_overflow"), null);
+
+        // 5) Fuzz extreme values on downsampleGrid and computeViewportQuery
+        for (const v of [undefined, null, NaN, Infinity, -Infinity, 1.5, 999999999999, "abc"]) {
+            const ds = helper.downsampleGrid(new Uint16Array(9), 3, 3, v);
+            assert.ok(ds.rows >= 1 && ds.cols >= 1);
+            assert.doesNotThrow(() => helper.computeViewportQuery({ lat: v, lon: v, zoomLevel: v, width: v, height: v, rainSearchRadius: v }));
+        }
     });
 });

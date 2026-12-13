@@ -718,4 +718,39 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         assert.equal(renderer.ingestGrid({ bbox: [0, 0, 2, 2], rows: 3, cols: 3, frames: [{ timestamp: "not-a-date", mins: 0, b64: "" }] }, mod.domRefs.canvas, mod.domRefs.map), false);
         assert.doesNotThrow(() => lib.decodeByteRleToMmH("!!!invalid-base64!!!", 9));
     });
+
+    it("survives fuzzing with NaN, Infinity, extreme dimensions, and preserves MagicMirror CSS alignment/tile guards", () => {
+        const cssSource = fs.readFileSync(path.join(repoRoot, "MMM-RainRadarDWD.css"), "utf8");
+        assert.match(cssSource, /\.rainradar-wrapper[\s\S]*?text-align:\s*left;/);
+        assert.match(cssSource, /\.rainradar-tile[\s\S]*?max-width:\s*none;/);
+
+        const { mod, context } = createModuleHarness("en");
+        const lib = context.MMMRainRadarDWD;
+        const extremeVals = [undefined, null, false, true, 0, -1, 999999999999, NaN, Infinity, -Infinity, "", "abc", "toString", [], {}];
+
+        for (const v of extremeVals) {
+            const tileCount = lib.renderOsmBasemap(
+                { clientWidth: 0, clientHeight: 0, replaceChildren() {} },
+                { lat: v, lon: v, zoomLevel: v, width: v, height: v, mapOpacity: v, darkMode: v, mapTileUrl: v }
+            );
+            assert.ok(tileCount <= 100, `Tile count exceeded cap for ${String(v)}: ${tileCount}`);
+
+            mod.config = Object.assign({}, mod.defaults, {
+                lat: v, lon: v, zoomLevel: v, width: v, height: v, cloudBlur: v,
+                mapOpacity: v, radarOpacity: v, mapTileUrl: v, logLevel: "NONE", rainSearchRadius: v
+            });
+            mod.start();
+            mod.showRadar = true;
+            mod.updateDom();
+            const ren = new lib.RadarCanvasRenderer(mod.config);
+            ren.ingestGrid(
+                { bbox: [303, 542, 305, 544], rows: 3, cols: 3, scale: v, frames: [{ timestamp: new Date().toISOString(), mins: 0, b64: "AAk=" }] },
+                mod.domRefs.canvas,
+                mod.domRefs.map
+            );
+            assert.doesNotThrow(() => ren.renderAtProgress(v, mod.domRefs.canvas));
+            mod.renderer = ren;
+            assert.doesNotThrow(() => mod.updateTimeline(v));
+        }
+    });
 });

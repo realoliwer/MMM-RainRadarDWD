@@ -515,7 +515,8 @@
             const progressEl = this.domRefs.timelineProgress;
             const nowMarkerEl = this.domRefs.timelineNow;
             const total = frames.length;
-            const clampedProgress = Math.max(0, Math.min(progressFloat, total - 1));
+            const safeProgress = Number.isFinite(progressFloat) ? progressFloat : 0;
+            const clampedProgress = Math.max(0, Math.min(safeProgress, total - 1));
             const frameIdx = Math.min(Math.round(clampedProgress), total - 1);
             const item = frames[frameIdx];
             const firstMins = frames[0].mins;

@@ -3,6 +3,8 @@
 
     const DEFAULT_MAP_TILE_URL = "https://tile.openstreetmap.de/{z}/{x}/{y}.png";
     const MAX_CANVAS_DIM = 240;
+    const MAX_CSS_DIM = 4096;
+    const MAX_TILES = 100;
     const MAX_GRID_ROWS = 1200;
     const MAX_GRID_COLS = 1100;
     const MAX_GRID_FRAMES = 120;
@@ -61,16 +63,30 @@
 
     function parsePixelDimension(value, fallback = 350) {
         if (typeof value === "number" && Number.isFinite(value) && value > 0) {
-            return value;
+            return Math.min(value, MAX_CSS_DIM);
         }
         if (typeof value === "string") {
             const match = value.trim().match(/^(\d+(?:\.\d+)?)\s*px$/i);
             if (match) {
                 const parsed = Number(match[1]);
-                if (Number.isFinite(parsed) && parsed > 0) return parsed;
+                if (Number.isFinite(parsed) && parsed > 0) return Math.min(parsed, MAX_CSS_DIM);
             }
         }
         return fallback;
+    }
+
+    function parseFiniteNumber(value, fallback, min, max) {
+        if (value === null || value === undefined || typeof value === "boolean") {
+            return fallback;
+        }
+        if (typeof value === "string" && value.trim() === "") {
+            return fallback;
+        }
+        const num = Number(value);
+        if (!Number.isFinite(num)) {
+            return fallback;
+        }
+        return Math.max(min, Math.min(max, num));
     }
 
     function sanitizeTileUrlTemplate(url) {
@@ -324,13 +340,13 @@
     function renderOsmBasemap(container, config) {
         if (!container) return 0;
 
-        const cssW = container.clientWidth || parsePixelDimension(config.width, 350);
-        const cssH = container.clientHeight || parsePixelDimension(config.height, 350);
+        const cssW = Math.min(MAX_CSS_DIM, container.clientWidth || parsePixelDimension(config.width, 350));
+        const cssH = Math.min(MAX_CSS_DIM, container.clientHeight || parsePixelDimension(config.height, 350));
         if (cssW <= 0 || cssH <= 0) return 0;
 
-        const lat = Math.max(-85.0511, Math.min(85.0511, Number(config.lat) || 53.5511));
-        const lon = Number(config.lon) || 9.9937;
-        const zoom = Math.max(1, Math.min(18, Number(config.zoomLevel) || 9));
+        const lat = parseFiniteNumber(config.lat, 53.5511, -85.0511, 85.0511);
+        const lon = parseFiniteNumber(config.lon, 9.9937, -180, 180);
+        const zoom = parseFiniteNumber(config.zoomLevel, 9, 1, 18);
         const tileZoom = Math.max(1, Math.min(18, Math.round(zoom)));
         const scale = 2 ** (zoom - tileZoom);
         const scaledTileSize = TILE_SIZE * scale;
@@ -346,6 +362,9 @@
         const maxX = Math.floor(centerTileX + halfTilesX);
         const minY = Math.max(0, Math.floor(centerTileY - halfTilesY));
         const maxY = Math.min(numTiles - 1, Math.floor(centerTileY + halfTilesY));
+        if (!Number.isFinite(minX) || !Number.isFinite(maxX) || !Number.isFinite(minY) || !Number.isFinite(maxY)) {
+            return 0;
+        }
 
         const tileUrlTemplate = sanitizeTileUrlTemplate(config.mapTileUrl);
         const isDark = config.darkMode !== false;
@@ -360,8 +379,8 @@
 
         const subdomains = ["a", "b", "c"];
         let tileCount = 0;
-        for (let ty = minY; ty <= maxY; ty++) {
-            for (let tx = minX; tx <= maxX; tx++) {
+        for (let ty = minY; ty <= maxY && tileCount < MAX_TILES; ty++) {
+            for (let tx = minX; tx <= maxX && tileCount < MAX_TILES; tx++) {
                 const wrappedX = ((tx % numTiles) + numTiles) % numTiles;
                 const sub = subdomains[Math.abs(tx + ty) % subdomains.length];
                 const url = tileUrlTemplate
@@ -424,8 +443,8 @@
                 return false;
             }
 
-            const cssW = (mapContainer && mapContainer.clientWidth) || parsePixelDimension(this.config.width, 350);
-            const cssH = (mapContainer && mapContainer.clientHeight) || parsePixelDimension(this.config.height, 350);
+            const cssW = Math.min(MAX_CSS_DIM, (mapContainer && mapContainer.clientWidth) || parsePixelDimension(this.config.width, 350));
+            const cssH = Math.min(MAX_CSS_DIM, (mapContainer && mapContainer.clientHeight) || parsePixelDimension(this.config.height, 350));
             if (cssW <= 0 || cssH <= 0) return false;
 
             const scale = Math.min(1, MAX_CANVAS_DIM / Math.max(cssW, cssH));
@@ -446,9 +465,9 @@
                 ? ctx.createImageData(canvasW, canvasH)
                 : { width: canvasW, height: canvasH, data: new Uint8ClampedArray(totalPixels * 4) };
 
-            const centerLon = Number(this.config.lon) || 9.9937;
-            const centerLat = Math.max(-85.0511, Math.min(85.0511, Number(this.config.lat) || 53.5511));
-            const zoom = Math.max(1, Math.min(18, Number(this.config.zoomLevel) || 9));
+            const centerLon = parseFiniteNumber(this.config.lon, 9.9937, -180, 180);
+            const centerLat = parseFiniteNumber(this.config.lat, 53.5511, -85.0511, 85.0511);
+            const zoom = parseFiniteNumber(this.config.zoomLevel, 9, 1, 18);
 
             const cx = (centerLon / 180) * MERCATOR_HALF_WORLD;
             const cy = Math.log(Math.tan(((90 + centerLat) * Math.PI) / 360)) * DWD_A;
@@ -559,7 +578,8 @@
             if (this.radarFrames.length === 0) return null;
 
             const total = this.radarFrames.length;
-            const clamped = Math.max(0, Math.min(progressFloat, total - 1));
+            const safeProgress = Number.isFinite(progressFloat) ? progressFloat : 0;
+            const clamped = Math.max(0, Math.min(safeProgress, total - 1));
             const idxA = Math.floor(clamped);
             const idxB = Math.min(idxA + 1, total - 1);
             const frac = clamped - idxA;
