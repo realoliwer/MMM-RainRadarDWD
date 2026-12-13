@@ -168,6 +168,26 @@ describe("node_helper.js", () => {
         assert.equal(country.bbox.length, 4);
         assert.ok(country.bbox[2] - country.bbox[0] > 400);
 
+        // Clamps zoomLevel to [1, 18] and falls back to 350px for non-px relative dimensions
+        const zOver = helper.computeViewportQuery({ lat: 53.5511, lon: 9.9937, zoomLevel: 25, width: "25rem", height: "100%" });
+        const zMax = helper.computeViewportQuery({ lat: 53.5511, lon: 9.9937, zoomLevel: 18, width: "350px", height: "350px" });
+        assert.deepEqual(zOver, zMax);
+
+        // Euclidean circle check in getMaxValueInRadius: diagonal (0,0) is sqrt(2) > 1 km, cardinal (0,1) is 1 km
+        const diagOnly = new Uint16Array([
+            25, 0, 0,
+            0, 0, 0,
+            0, 0, 0
+        ]);
+        assert.equal(helper.getMaxValueInRadius(diagOnly, 3, 3, 1, 1, 1), 0);
+        assert.equal(helper.getMaxValueInRadius(diagOnly, 3, 3, 1, 1, 2), 25);
+        const cardinalOnly = new Uint16Array([
+            0, 25, 0,
+            0, 0, 0,
+            0, 0, 0
+        ]);
+        assert.equal(helper.getMaxValueInRadius(cardinalOnly, 3, 3, 1, 1, 1), 25);
+
         // Downsampling a 4x4 grid by factor 2 -> 2x2 grid
         const raw4x4 = new Uint16Array([
             0, 0, 10, 10,
@@ -404,9 +424,32 @@ describe("node_helper.js", () => {
         state.retryAttempts = 10;
         assert.equal(helper.getNextRetryDelayMs(state), 300000);
 
+        // Empty radar: [] response logs ERROR, triggers retry, and does not hide active radar
+        logs.length = 0;
+        notifications.length = 0;
+        state.retryAttempts = 0;
         global.fetch = async () => ({ ok: true, json: async () => ({ bbox: [0, 0, 0, 0], radar: [] }) });
         await helper.checkWeather("inst_1");
+        assert.equal(notifications.length, 0);
+        assert.equal(state.retryAttempts, 1);
+        assert.ok(logs.some(([lvl, msg]) => lvl === "ERROR" && msg.includes("No radar frames")));
+
+        // Valid recovery response resets retryAttempts to 0 and sends SHOW_RADAR
+        const nowMs = Date.now();
+        global.fetch = async () => ({
+            ok: true,
+            json: async () => ({
+                bbox: [303, 542, 305, 544],
+                latlon_position: { x: 1.0, y: 1.0 },
+                radar: [makeSlot(nowMs, 0, 0)]
+            })
+        });
+        await helper.checkWeather("inst_1");
         assert.equal(state.retryAttempts, 0);
+        assert.equal(notifications.length, 1);
+
+        // Non-string logLevel does not throw
+        assert.doesNotThrow(() => helper.log("ERROR", "safe", { logLevel: 2 }));
 
         helper.stop();
         assert.equal(helper.instances.size, 0);

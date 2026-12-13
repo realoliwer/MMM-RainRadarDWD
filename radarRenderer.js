@@ -45,9 +45,29 @@
     }
 
     function clampOpacity(value, fallback) {
+        if (value === null || value === undefined || typeof value === "boolean") {
+            return fallback;
+        }
+        if (typeof value === "string" && value.trim() === "") {
+            return fallback;
+        }
         const num = Number(value);
         if (!Number.isFinite(num)) return fallback;
         return Math.max(0, Math.min(1, num));
+    }
+
+    function parsePixelDimension(value, fallback = 350) {
+        if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+            return value;
+        }
+        if (typeof value === "string") {
+            const match = value.trim().match(/^(\d+(?:\.\d+)?)\s*px$/i);
+            if (match) {
+                const parsed = Number(match[1]);
+                if (Number.isFinite(parsed) && parsed > 0) return parsed;
+            }
+        }
+        return fallback;
     }
 
     // Color stops matching the DWD intensity legend & 2h sparkline
@@ -287,8 +307,8 @@
     function renderOsmBasemap(container, config) {
         if (!container) return 0;
 
-        const cssW = container.clientWidth || parseFloat(config.width) || 350;
-        const cssH = container.clientHeight || parseFloat(config.height) || 350;
+        const cssW = container.clientWidth || parsePixelDimension(config.width, 350);
+        const cssH = container.clientHeight || parsePixelDimension(config.height, 350);
         if (cssW <= 0 || cssH <= 0) return 0;
 
         const lat = Math.max(-85.0511, Math.min(85.0511, Number(config.lat) || 53.5511));
@@ -338,6 +358,11 @@
                 img.alt = "";
                 img.decoding = "async";
                 img.referrerPolicy = "no-referrer-when-downgrade";
+                if (typeof img.addEventListener === "function") {
+                    img.addEventListener("error", () => {
+                        img.style.visibility = "hidden";
+                    }, { once: true });
+                }
                 img.src = url;
 
                 const left = (cssW / 2) + (tx - centerTileX) * scaledTileSize;
@@ -382,8 +407,8 @@
                 return false;
             }
 
-            const cssW = (mapContainer && mapContainer.clientWidth) || parseFloat(this.config.width) || 350;
-            const cssH = (mapContainer && mapContainer.clientHeight) || parseFloat(this.config.height) || 350;
+            const cssW = (mapContainer && mapContainer.clientWidth) || parsePixelDimension(this.config.width, 350);
+            const cssH = (mapContainer && mapContainer.clientHeight) || parsePixelDimension(this.config.height, 350);
             if (cssW <= 0 || cssH <= 0) return false;
 
             const scale = Math.min(1, MAX_CANVAS_DIM / Math.max(cssW, cssH));
@@ -405,8 +430,8 @@
                 : { width: canvasW, height: canvasH, data: new Uint8ClampedArray(totalPixels * 4) };
 
             const centerLon = Number(this.config.lon) || 9.9937;
-            const centerLat = Number(this.config.lat) || 53.5511;
-            const zoom = Number(this.config.zoomLevel) || 9;
+            const centerLat = Math.max(-85.0511, Math.min(85.0511, Number(this.config.lat) || 53.5511));
+            const zoom = Math.max(1, Math.min(18, Number(this.config.zoomLevel) || 9));
 
             const cx = (centerLon / 180) * MERCATOR_HALF_WORLD;
             const cy = Math.log(Math.tan(((90 + centerLat) * Math.PI) / 360)) * DWD_A;
@@ -458,7 +483,7 @@
             this.colorLut = buildColorLut(this.config.radarOpacity);
 
             const useDiscreteStep = !this.config.smoothAnimation;
-            const stepMins = Math.max(5, Number(this.config.frameStep) || 10);
+            const stepMins = Math.max(5, Math.round((Number(this.config.frameStep) || 10) / 5) * 5);
             const selectedFrames = useDiscreteStep
                 ? frames.filter((f, idx) => idx === 0 || idx === frames.length - 1 || f.mins % stepMins === 0)
                 : frames;

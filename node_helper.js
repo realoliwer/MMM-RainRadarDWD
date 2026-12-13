@@ -1,11 +1,12 @@
 const zlib = require("node:zlib");
 const NodeHelper = require("node_helper");
 const Log = require("logger");
+const { version: MODULE_VERSION } = require("./package.json");
 
 const LOG_LEVELS = { NONE: 0, ERROR: 1, INFO: 2, DEBUG: 3 };
 const BRIGHTSKY_RADAR_URL = "https://api.brightsky.dev/radar";
 const BRIGHTSKY_WEATHER_URL = "https://api.brightsky.dev/weather";
-const USER_AGENT = "MMM-RainRadarDWD/1.1.0 (+https://github.com/realoliwer/MMM-RainRadarDWD)";
+const USER_AGENT = `MMM-RainRadarDWD/${MODULE_VERSION} (+https://github.com/realoliwer/MMM-RainRadarDWD)`;
 const REQUEST_TIMEOUT_MS = 15000;
 const RETRY_BASE_DELAY_MS = 30000;
 const RETRY_MAX_DELAY_MS = 300000;
@@ -60,6 +61,20 @@ function parseValidCoordinate(value, min, max) {
     return num;
 }
 
+function parsePixelDimension(value, fallback = 350) {
+    if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+        return value;
+    }
+    if (typeof value === "string") {
+        const match = value.trim().match(/^(\d+(?:\.\d+)?)\s*px$/i);
+        if (match) {
+            const parsed = Number(match[1]);
+            if (Number.isFinite(parsed) && parsed > 0) return parsed;
+        }
+    }
+    return fallback;
+}
+
 module.exports = NodeHelper.create({
     start: function() {
         this.instances = new Map();
@@ -105,7 +120,7 @@ module.exports = NodeHelper.create({
 
     log: function(level, message, config = null) {
         const activeConfig = config || this.instances?.values().next().value?.config;
-        const configuredKey = (activeConfig?.logLevel || "ERROR").toUpperCase();
+        const configuredKey = String(activeConfig?.logLevel || "ERROR").toUpperCase();
         const configLevel = LOG_LEVELS[configuredKey] ?? LOG_LEVELS.ERROR;
         const msgLevel = LOG_LEVELS[level] ?? LOG_LEVELS.INFO;
 
@@ -170,9 +185,9 @@ module.exports = NodeHelper.create({
     computeViewportQuery: function(config) {
         const lat = Number(config.lat) || 53.5511;
         const lon = Number(config.lon) || 9.9937;
-        const zoom = Number(config.zoomLevel) || 9;
-        const widthPx = parseFloat(config.width) || 350;
-        const heightPx = parseFloat(config.height) || 350;
+        const zoom = Math.max(1, Math.min(18, Number(config.zoomLevel) || 9));
+        const widthPx = parsePixelDimension(config.width, 350);
+        const heightPx = parsePixelDimension(config.height, 350);
         const radiusKm = Math.max(0, Math.min(Number(config.rainSearchRadius) || 0, MAX_SEARCH_RADIUS_KM));
 
         const cosLat = Math.max(Math.abs(Math.cos(lat * Math.PI / 180)), 0.1);
@@ -430,7 +445,8 @@ module.exports = NodeHelper.create({
     },
 
     getMaxValueInRadius: function(values, rows, cols, centerRow, centerCol, radiusKm) {
-        const rCells = Math.max(0, Math.round(Number(radiusKm) || 0));
+        const rCells = Math.max(0, Math.min(Math.round(Number(radiusKm) || 0), MAX_SEARCH_RADIUS_KM));
+        const rCellsSq = rCells * rCells;
         const rMin = Math.max(0, centerRow - rCells);
         const rMax = Math.min(rows - 1, centerRow + rCells);
         const cMin = Math.max(0, centerCol - rCells);
@@ -438,8 +454,12 @@ module.exports = NodeHelper.create({
 
         let maxVal = 0;
         for (let r = rMin; r <= rMax; r++) {
+            const dr = r - centerRow;
+            const drSq = dr * dr;
             const rowOffset = r * cols;
             for (let c = cMin; c <= cMax; c++) {
+                const dc = c - centerCol;
+                if (drSq + dc * dc > rCellsSq) continue;
                 const val = values[rowOffset + c];
                 if (val > maxVal) maxVal = val;
             }
@@ -695,8 +715,9 @@ module.exports = NodeHelper.create({
             const clampedShowWithin = Math.max(5, Math.min(Number(showIfRainWithin) || 120, 120));
             const clampedPast = Math.max(0, Math.min(Number(timePast) || 0, 120));
             const clampedFuture = Math.max(0, Math.min(Number(timeFuture) || 0, 120));
+            const clampedSearchRadius = Math.max(0, Math.min(Number(rainSearchRadius) || 0, MAX_SEARCH_RADIUS_KM));
             const viewportQuery = this.computeViewportQuery(config);
-            const detectDistanceMeters = Math.round(Math.max(0, Math.min(Number(rainSearchRadius) || 0, MAX_SEARCH_RADIUS_KM)) * 1000);
+            const detectDistanceMeters = Math.round(clampedSearchRadius * 1000);
             const forecastHorizon = Math.max(clampedShowWithin, SPARKLINE_HORIZON_MINUTES, clampedFuture);
             const fullStartMs = Math.min(baseNowMs - clampedPast * 60000, nowMs - RADAR_SLOT_MINUTES * 60000);
 
@@ -707,19 +728,19 @@ module.exports = NodeHelper.create({
                 const startIso = new Date(fullStartMs).toISOString();
                 const endIso = new Date(nowMs + forecastHorizon * 60000).toISOString();
                 radarData = await this.fetchRadarData(parsedLat, parsedLon, viewportQuery, startIso, endIso, config);
-                analysis = this.analyzeRadarFrames(radarData, nowMs, clampedShowWithin, minPrecipitation, rainSearchRadius);
+                analysis = this.analyzeRadarFrames(radarData, nowMs, clampedShowWithin, minPrecipitation, clampedSearchRadius);
             } else {
                 const startIso = new Date(nowMs - RADAR_SLOT_MINUTES * 60000).toISOString();
                 const endIso = new Date(nowMs + Math.max(clampedShowWithin, SPARKLINE_HORIZON_MINUTES) * 60000).toISOString();
                 const probeQuery = { mode: "distance", distanceMeters: detectDistanceMeters };
                 const probeData = await this.fetchRadarData(parsedLat, parsedLon, probeQuery, startIso, endIso, config);
-                analysis = this.analyzeRadarFrames(probeData, nowMs, clampedShowWithin, minPrecipitation, rainSearchRadius);
+                analysis = this.analyzeRadarFrames(probeData, nowMs, clampedShowWithin, minPrecipitation, clampedSearchRadius);
 
                 if (analysis.hasPrecipitation) {
                     const fullStartIso = new Date(fullStartMs).toISOString();
                     const fullEndIso = new Date(nowMs + forecastHorizon * 60000).toISOString();
                     radarData = await this.fetchRadarData(parsedLat, parsedLon, viewportQuery, fullStartIso, fullEndIso, config);
-                    analysis = this.analyzeRadarFrames(radarData, nowMs, clampedShowWithin, minPrecipitation, rainSearchRadius);
+                    analysis = this.analyzeRadarFrames(radarData, nowMs, clampedShowWithin, minPrecipitation, clampedSearchRadius);
                 } else {
                     radarData = probeData;
                 }
@@ -731,6 +752,8 @@ module.exports = NodeHelper.create({
                     `[${state.instanceId}] No radar frames returned by Bright Sky (verify lat=${parsedLat}, lon=${parsedLon} is within DWD coverage).`,
                     config
                 );
+                this.scheduleRetry(state);
+                return;
             }
 
             let precipType = null;
@@ -751,7 +774,7 @@ module.exports = NodeHelper.create({
                 : `probe(${radarData.rows}x${radarData.cols}, frames=${radarData.frames.length})`;
             this.log(
                 "DEBUG",
-                `[${state.instanceId}] Analysis: centerPeak=${analysis.stats.centerPeakMmH} mm/h, areaPeak(${rainSearchRadius}km)=${analysis.stats.areaPeakMmH} mm/h, threshold=${minPrecipitation} mm/h | query=${queryDesc}, grid=${gridDesc}`,
+                `[${state.instanceId}] Analysis: centerPeak=${analysis.stats.centerPeakMmH} mm/h, areaPeak(${clampedSearchRadius}km)=${analysis.stats.areaPeakMmH} mm/h, threshold=${minPrecipitation} mm/h | query=${queryDesc}, grid=${gridDesc}`,
                 config
             );
 
@@ -761,7 +784,7 @@ module.exports = NodeHelper.create({
             if (analysis.hasPrecipitation) {
                 const { isNearbyOnly, isOngoing, startsInMin, durationMin, peakRateMmH } = analysis.rainSummary;
                 const timingInfo = isNearbyOnly
-                    ? `nearby within ${rainSearchRadius} km`
+                    ? `nearby within ${clampedSearchRadius} km`
                     : (isOngoing ? `ongoing (~${durationMin} min)` : `in ~${startsInMin} min (~${durationMin} min)`);
                 this.log(
                     statusLogLevel,
@@ -771,7 +794,7 @@ module.exports = NodeHelper.create({
             } else if (!alwaysVisible) {
                 this.log(
                     statusLogLevel,
-                    `[${state.instanceId}] No precipitation >= ${minPrecipitation} mm/h expected within ${clampedShowWithin} min (radius ${rainSearchRadius} km). Radar hidden.`,
+                    `[${state.instanceId}] No precipitation >= ${minPrecipitation} mm/h expected within ${clampedShowWithin} min (radius ${clampedSearchRadius} km). Radar hidden.`,
                     config
                 );
             } else {

@@ -59,6 +59,8 @@
     position: absolute;
     top: 5px;
     left: 5px;
+    max-width: calc(100% - 10px);
+    box-sizing: border-box;
     background: rgba(0, 0, 0, 0.8);
     padding: 4px 8px;
     font-size: 14px;
@@ -92,6 +94,7 @@
     right: 5px;
     font-size: 9px;
     color: #666;
+    text-shadow: 0 0 2px rgba(0, 0, 0, 0.9);
     z-index: 10;
     pointer-events: none;
 }

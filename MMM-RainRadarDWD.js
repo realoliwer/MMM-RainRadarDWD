@@ -6,6 +6,13 @@
     const DOM_CHECK_INTERVAL_MS = 50;
     const DOM_CHECK_MAX_RETRIES = 50;
     const SMOOTH_TICK_MS = 55;
+    const MAX_SEARCH_RADIUS_KM = 50;
+
+    function getMonotonicMs() {
+        return typeof performance !== "undefined" && typeof performance.now === "function"
+            ? performance.now()
+            : Date.now();
+    }
 
     const SUPPORTED_TRANSLATIONS = {
         en: "translations/en.json",
@@ -187,7 +194,7 @@
         },
 
         log: function(level, message) {
-            const configuredKey = (this.config?.logLevel || "ERROR").toUpperCase();
+            const configuredKey = String(this.config?.logLevel || "ERROR").toUpperCase();
             const configLevel = LOG_LEVELS[configuredKey] ?? LOG_LEVELS.ERROR;
             const msgLevel = LOG_LEVELS[level] ?? LOG_LEVELS.INFO;
 
@@ -720,7 +727,9 @@
             this.log("DEBUG", "Module resumed. Restarting radar animation.");
             if (!this.showRadar) return;
 
-            if (!this.basemapInitialized && !this.domRefs.map) {
+            const mapEl = this.domRefs.map;
+            const isAttached = mapEl && (typeof mapEl.isConnected === "boolean" ? mapEl.isConnected : true);
+            if (!this.basemapInitialized && !isAttached) {
                 this.waitForMapContainer();
             } else {
                 this.applyRadarUpdate();
@@ -749,6 +758,7 @@
                 this.renderer = null;
             }
             // Keep existing map tiles in place during updateDom(500) fade-out; MagicMirror replaces the DOM afterwards.
+            this.domRefs = {};
             this.basemapInitialized = false;
             this.animProgress = 0;
             this.lastDisplayedFrameIdx = -1;
@@ -784,7 +794,8 @@
             const { isNearbyOnly, isOngoing, startsInMin, durationMin, continuesBeyondForecast } = this.rainSummary;
 
             if (isNearbyOnly) {
-                return this.t("COUNTDOWN_NEARBY", { precip, radius: this.config.rainSearchRadius });
+                const radius = Math.max(0, Math.min(Number(this.config.rainSearchRadius) || 0, MAX_SEARCH_RADIUS_KM));
+                return this.t("COUNTDOWN_NEARBY", { precip, radius });
             }
 
             const duration = `${continuesBeyondForecast ? ">" : "~"}${durationMin}`;
@@ -893,7 +904,7 @@
                         return;
                     }
                     this.animProgress = 0;
-                    this.lastTickMs = Date.now();
+                    this.lastTickMs = getMonotonicMs();
                     this.renderFrameAt(0);
                     this.scheduleNextFrame();
                 }, baseSpeedMs * 0.4 + endDelay);
@@ -909,11 +920,22 @@
                     this.animationTimer = null;
                     return;
                 }
-                const now = Date.now();
-                const elapsed = now - this.lastTickMs;
+                const now = getMonotonicMs();
+                let elapsed = now - this.lastTickMs;
+                if (elapsed < 0) {
+                    // Guard against backwards wall-clock jumps when performance.now() is unavailable
+                    this.lastTickMs = now;
+                    elapsed = 0;
+                }
                 if (elapsed < SMOOTH_TICK_MS) {
                     if (typeof requestAnimationFrame === "function") {
                         this.animationRafId = requestAnimationFrame(advanceStep);
+                    } else {
+                        const remainingMs = Math.max(1, Math.ceil(SMOOTH_TICK_MS - elapsed));
+                        this.animationTimer = setTimeout(() => {
+                            this.animationTimer = null;
+                            advanceStep();
+                        }, remainingMs);
                     }
                     return;
                 }
@@ -942,7 +964,7 @@
 
             const maxIdx = frames.length - 1;
             this.animProgress = resetToFirst ? 0 : Math.max(0, Math.min(this.animProgress, maxIdx));
-            this.lastTickMs = Date.now();
+            this.lastTickMs = getMonotonicMs();
             this.lastDisplayedFrameIdx = -1;
             this.renderFrameAt(this.animProgress);
             this.scheduleNextFrame();

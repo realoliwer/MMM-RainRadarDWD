@@ -42,6 +42,11 @@ function createFakeEl(tag, putImageCalls) {
         },
         children: [],
         textContent: "",
+        _listeners: {},
+        addEventListener(type, fn) {
+            this._listeners[type] = this._listeners[type] || [];
+            this._listeners[type].push(fn);
+        },
         appendChild(c) { this.children.push(c); return c; },
         replaceChildren(...cs) { this.children = cs; }
     };
@@ -491,10 +496,13 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         assert.equal(mod.animationTimer, null);
         assert.equal(mod.animationRafId, null);
 
-        // {s} subdomain replaced and crossOrigin not forced
+        // {s} subdomain replaced, crossOrigin not forced, and broken tiles hide cleanly on error
         const tileImg = mod.domRefs.map.children[0].children[0];
         assert.match(tileImg.src, /^https:\/\/[abc]\.tiles\.example\/9\/\d+\/\d+\.png$/);
         assert.equal(tileImg.crossOrigin, "");
+        assert.equal(tileImg._listeners.error.length, 1);
+        tileImg._listeners.error[0]();
+        assert.equal(tileImg.style.visibility, "hidden");
 
         // gridScale=4 applies (scale - 1) * 0.5 = 1.5 block-center offset
         const r = mod.renderer;
@@ -527,5 +535,85 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         assert.equal(scheduledRafs.length, 0);
         mod.stopAnimation();
         mod.clearDomCheckTimer();
+    });
+
+    it("guards against backwards clock jumps, odd frameStep, unclamped zoom/radius, empty mapOpacity, and non-string logLevel", () => {
+        const { mod, scheduledTimeouts, context } = createModuleHarness("en");
+        // Disable rAF in sandbox to exercise setTimeout fallback & backwards clock guard
+        let fakeNow = 10000;
+        context.requestAnimationFrame = undefined;
+        context.performance = { now: () => fakeNow };
+
+        mod.config = {
+            logLevel: 2,
+            lat: 53.5511,
+            lon: 9.9937,
+            zoomLevel: 25,
+            width: "25rem",
+            height: "100%",
+            mapOpacity: "",
+            rainSearchRadius: 120,
+            smoothAnimation: true,
+            frameStep: 12
+        };
+        assert.doesNotThrow(() => mod.start());
+        mod.showRadar = true;
+        mod.currentPrecipType = "rain";
+        mod.rainSummary = { isNearbyOnly: true, isOngoing: true, startsInMin: 0, durationMin: 0, continuesBeyondForecast: false };
+        mod.updateDom();
+
+        // Clamped radius in nearby countdown (max 50 km) and empty mapOpacity falls back to 0.4
+        assert.equal(mod.formatCountdownText(), "Rain nearby (≤50 km)");
+        assert.equal(context.MMMRainRadarDWD.clampOpacity("", 0.4), 0.4);
+
+        const baseMs = Date.UTC(2026, 11, 13, 10, 0, 0);
+        const emptyB64 = Buffer.from([0, 9]).toString("base64");
+        mod.pendingRadarGrid = {
+            bbox: [303, 542, 305, 544],
+            rows: 3,
+            cols: 3,
+            scale: 1,
+            frames: [0, 5, 10, 15, 20].map(m => ({
+                timestamp: new Date(baseMs + m * 60000).toISOString(),
+                mins: m,
+                b64: emptyB64
+            }))
+        };
+        mod.applyRadarUpdate();
+
+        // Simulate early timer firing (+10ms < 55ms) and backwards clock jump (-5000ms) -> must stay alive and reschedule
+        const firstTimer = scheduledTimeouts[scheduledTimeouts.length - 1];
+        fakeNow = 10010;
+        firstTimer.fn();
+        assert.notEqual(mod.animationTimer, null, "Early setTimeout tick must reschedule instead of freezing");
+
+        const secondTimer = scheduledTimeouts[scheduledTimeouts.length - 1];
+        fakeNow = 5000;
+        secondTimer.fn();
+        assert.notEqual(mod.animationTimer, null, "Backwards clock jump must reschedule instead of freezing");
+        mod.stopAnimation();
+
+        // Discrete mode rounds odd frameStep=12 to 10-min multiples (0, 10, 20 -> 3 frames)
+        const discreteRenderer = new context.MMMRainRadarDWD.RadarCanvasRenderer({
+            ...mod.config,
+            smoothAnimation: false,
+            frameStep: 12
+        });
+        discreteRenderer.ingestGrid(
+            {
+                bbox: [303, 542, 305, 544],
+                rows: 3,
+                cols: 3,
+                scale: 1,
+                frames: [0, 5, 10, 15, 20].map(m => ({
+                    timestamp: new Date(baseMs + m * 60000).toISOString(),
+                    mins: m,
+                    b64: emptyB64
+                }))
+            },
+            mod.domRefs.canvas,
+            mod.domRefs.map
+        );
+        assert.deepEqual(discreteRenderer.radarFrames.map(f => f.mins), [0, 10, 20]);
     });
 });
