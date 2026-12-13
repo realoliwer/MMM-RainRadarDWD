@@ -82,6 +82,15 @@ function parsePixelDimension(value, fallback = 350) {
     return fallback;
 }
 
+function isValidDwdBbox(bbox) {
+    if (!Array.isArray(bbox) || bbox.length !== 4 || !bbox.every(Number.isFinite)) {
+        return false;
+    }
+    const [top, left, bottom, right] = bbox;
+    return top >= 0 && left >= 0 && bottom >= top && right >= left
+        && bottom <= DWD_GRID_MAX_ROW && right <= DWD_GRID_MAX_COL;
+}
+
 module.exports = NodeHelper.create({
     start: function() {
         this.instances = new Map();
@@ -110,6 +119,7 @@ module.exports = NodeHelper.create({
                 retryTimer: null,
                 retryAttempts: 0,
                 isCheckingWeather: false,
+                configVersion: 0,
                 lastShown: false,
                 hasCheckedOnce: false
             });
@@ -162,6 +172,7 @@ module.exports = NodeHelper.create({
             const state = this.getOrCreateInstance(instanceId);
             if (!state) return;
             state.config = payload;
+            state.configVersion = (state.configVersion || 0) + 1;
             state.retryAttempts = 0;
             state.lastShown = false;
             state.hasCheckedOnce = false;
@@ -431,10 +442,9 @@ module.exports = NodeHelper.create({
         this.log("DEBUG", `[Radar] URL: ${url}`, config);
 
         const data = await this.fetchJsonSafe(url, MAX_RADAR_RESPONSE_BYTES, "Radar API");
-        const isValidBbox = Array.isArray(data.bbox) && data.bbox.length === 4 && data.bbox.every(Number.isFinite);
-        const bbox = isValidBbox
+        const bbox = isValidDwdBbox(data.bbox)
             ? data.bbox
-            : (query.mode === "bbox" ? query.bbox : null);
+            : (query.mode === "bbox" && isValidDwdBbox(query.bbox) ? query.bbox : null);
         const rawFrames = Array.isArray(data.radar)
             ? data.radar.slice(0, MAX_RADAR_FRAMES).filter(f => f && typeof f === "object")
             : [];
@@ -766,6 +776,8 @@ module.exports = NodeHelper.create({
         }
 
         state.isCheckingWeather = true;
+        const runVersion = state.configVersion || 0;
+        const isCurrentRun = () => this.isInstanceActive(state) && (state.configVersion || 0) === runVersion;
         const config = state.config;
         const {
             lat,
@@ -825,7 +837,7 @@ module.exports = NodeHelper.create({
                 }
             }
 
-            if (!this.isInstanceActive(state)) {
+            if (!isCurrentRun()) {
                 return;
             }
 
@@ -842,7 +854,7 @@ module.exports = NodeHelper.create({
             let precipType = null;
             if (analysis.hasPrecipitation) {
                 precipType = await this.fetchPrecipitationType(parsedLat, parsedLon, analysis.rainSummary.firstTimestampMs, config);
-                if (!this.isInstanceActive(state)) {
+                if (!isCurrentRun()) {
                     return;
                 }
             }
@@ -903,13 +915,16 @@ module.exports = NodeHelper.create({
                 radarGrid
             });
         } catch (error) {
-            if (!this.isInstanceActive(state)) {
+            if (!isCurrentRun()) {
                 return;
             }
             this.log("ERROR", `[${state.instanceId}] Radar check failed: ${error.message}`, config);
             this.scheduleRetry(state);
         } finally {
             state.isCheckingWeather = false;
+            if (this.isInstanceActive(state) && (state.configVersion || 0) !== runVersion) {
+                this.checkWeather(state.instanceId);
+            }
         }
     }
 });

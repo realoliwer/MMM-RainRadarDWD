@@ -89,6 +89,15 @@
         return Math.max(min, Math.min(max, num));
     }
 
+    function isValidDwdBbox(bbox) {
+        if (!Array.isArray(bbox) || bbox.length !== 4 || !bbox.every(Number.isFinite)) {
+            return false;
+        }
+        const [top, left, bottom, right] = bbox;
+        return top >= 0 && left >= 0 && bottom >= top && right >= left
+            && bottom < MAX_GRID_ROWS && right < MAX_GRID_COLS;
+    }
+
     function sanitizeTileUrlTemplate(url) {
         if (typeof url === "string") {
             const trimmed = url.trim();
@@ -509,7 +518,7 @@
                 || !Number.isInteger(cols) || cols <= 0 || cols > MAX_GRID_COLS) {
                 return false;
             }
-            const validBbox = Array.isArray(bbox) && bbox.length === 4 && bbox.every(Number.isFinite) ? bbox : null;
+            const validBbox = isValidDwdBbox(bbox) ? bbox : null;
             const expectedLen = rows * cols;
             const prevBbox = this.radarBbox;
             const safeScale = Math.max(1, Number(scale) || 1);
@@ -526,7 +535,7 @@
 
             const validFrames = frames
                 .slice(0, MAX_GRID_FRAMES)
-                .filter(f => f && Number.isFinite(new Date(f.timestamp).getTime()));
+                .filter(f => f && Number.isFinite(new Date(f.timestamp).getTime()) && Number.isFinite(Number(f.mins)));
             if (validFrames.length === 0) {
                 return false;
             }
@@ -534,7 +543,7 @@
             const useDiscreteStep = !this.config.smoothAnimation;
             const stepMins = Math.max(5, Math.round((Number(this.config.frameStep) || 10) / 5) * 5);
             const selectedFrames = useDiscreteStep
-                ? validFrames.filter((f, idx) => idx === 0 || idx === validFrames.length - 1 || f.mins % stepMins === 0)
+                ? validFrames.filter((f, idx) => idx === 0 || idx === validFrames.length - 1 || Number(f.mins) % stepMins === 0)
                 : validFrames;
 
             // Scale spatial blur down proportionally when grid is downsampled (country zoom).
@@ -547,7 +556,7 @@
                 const smoothed = smoothGridInValueSpace(decoded, rows, cols, effectiveBlur);
                 return {
                     time: new Date(frame.timestamp),
-                    mins: frame.mins,
+                    mins: Number(frame.mins),
                     grid: smoothed
                 };
             });

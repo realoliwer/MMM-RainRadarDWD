@@ -7,6 +7,7 @@
     const DOM_CHECK_MAX_RETRIES = 50;
     const SMOOTH_TICK_MS = 55;
     const MAX_SEARCH_RADIUS_KM = 50;
+    const MAX_SPARKLINE_BARS = 48;
 
     function hasOwn(obj, key) {
         return Boolean(obj) && Object.prototype.hasOwnProperty.call(obj, key);
@@ -446,10 +447,12 @@
             const barsEl = document.createElement("div");
             barsEl.className = "sparkline-bars";
 
-            for (const point of this.rainTimeline) {
+            for (const point of this.rainTimeline.slice(0, MAX_SPARKLINE_BARS)) {
+                if (!point || typeof point !== "object") continue;
                 const bar = document.createElement("div");
                 bar.className = "sparkline-bar";
-                const rate = Number(point.rateMmH) || 0;
+                const rawRate = Number(point.rateMmH);
+                const rate = Number.isFinite(rawRate) && rawRate > 0 ? rawRate : 0;
 
                 if (rate > 0) {
                     const ratio = Math.min(1, Math.sqrt(rate / 10));
@@ -569,8 +572,21 @@
                 const wasHidden = !this.showRadar;
                 this.showRadar = true;
                 this.currentPrecipType = payload.precipType ?? null;
-                this.rainSummary = payload.rainSummary ?? null;
-                this.rainTimeline = Array.isArray(payload.rainTimeline) ? payload.rainTimeline : [];
+                this.rainSummary = payload.rainSummary && typeof payload.rainSummary === "object" && !Array.isArray(payload.rainSummary)
+                    ? payload.rainSummary
+                    : null;
+                this.rainTimeline = Array.isArray(payload.rainTimeline)
+                    ? payload.rainTimeline
+                        .slice(0, MAX_SPARKLINE_BARS)
+                        .filter(pt => pt && typeof pt === "object")
+                        .map(pt => {
+                            const rate = Number(pt.rateMmH);
+                            return {
+                                mins: Number.isFinite(Number(pt.mins)) ? Number(pt.mins) : 0,
+                                rateMmH: Number.isFinite(rate) && rate > 0 ? rate : 0
+                            };
+                        })
+                    : [];
                 if (payload.radarGrid) {
                     this.pendingRadarGrid = payload.radarGrid;
                 }
@@ -814,7 +830,7 @@
         },
 
         formatCountdownText: function() {
-            if (!this.config.showCountdown || !this.rainSummary) return "";
+            if (!this.config.showCountdown || !this.rainSummary || typeof this.rainSummary !== "object") return "";
 
             const precip = this.getPrecipNoun();
             const { isNearbyOnly, isOngoing, startsInMin, durationMin, continuesBeyondForecast } = this.rainSummary;
@@ -824,11 +840,17 @@
                 return this.t("COUNTDOWN_NEARBY", { precip, radius });
             }
 
-            const duration = `${continuesBeyondForecast ? ">" : "~"}${durationMin}`;
+            const safeDuration = Number.isFinite(Number(durationMin)) ? Math.max(0, Math.round(Number(durationMin))) : null;
+            const safeStartsIn = Number.isFinite(Number(startsInMin)) ? Math.max(0, Math.round(Number(startsInMin))) : null;
+            if (safeDuration === null || (!isOngoing && safeStartsIn === null)) {
+                return "";
+            }
+
+            const duration = `${continuesBeyondForecast ? ">" : "~"}${safeDuration}`;
             if (isOngoing) {
                 return this.t("COUNTDOWN_NOW", { precip, duration });
             }
-            return this.t("COUNTDOWN_UPCOMING", { precip, minutes: startsInMin, duration });
+            return this.t("COUNTDOWN_UPCOMING", { precip, minutes: safeStartsIn, duration });
         },
 
         updateTimeOverlay: function(item) {

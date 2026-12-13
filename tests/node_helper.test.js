@@ -514,8 +514,9 @@ describe("node_helper.js", () => {
             new Date().toISOString(),
             { logLevel: "NONE" }
         );
-        assert.equal(res.rows, 1200);
-        assert.equal(res.cols, 1100);
+        assert.equal(res.bbox, null);
+        assert.equal(res.rows, 1);
+        assert.equal(res.cols, 1);
         assert.equal(res.frames.length, 120);
 
         // 3) Malformed CONFIG payloads (primitives/arrays) are ignored
@@ -596,5 +597,41 @@ describe("node_helper.js", () => {
         assert.equal(state.updateTimer, null);
         assert.equal(state.retryTimer, null);
         assert.equal(notifications.length, 0);
+
+        // 5) Inverted/negative bbox rejected and superseded in-flight CONFIG automatically re-runs with latest config
+        global.fetch = async () => ({
+            ok: true,
+            json: async () => ({
+                bbox: [305, 544, 303, 542],
+                radar: [{ timestamp: new Date().toISOString(), precipitation_5: [[0]] }]
+            })
+        });
+        const badBboxRes = await helper.fetchRadarData(
+            53.5511, 9.9937, { mode: "distance", distanceMeters: 0 },
+            new Date().toISOString(), new Date().toISOString(), { logLevel: "NONE" }
+        );
+        assert.equal(badBboxRes.bbox, null);
+
+        let resolveFirst;
+        const firstPromise = new Promise(resolve => { resolveFirst = resolve; });
+        const fetchedUrls = [];
+        global.fetch = async (url) => {
+            fetchedUrls.push(url);
+            if (fetchedUrls.length === 1) await firstPromise;
+            return {
+                ok: true,
+                json: async () => ({
+                    bbox: [303, 542, 305, 544],
+                    latlon_position: { x: 1, y: 1 },
+                    radar: [{ timestamp: new Date().toISOString(), precipitation_5: [[0, 0, 0], [0, 0, 0], [0, 0, 0]] }]
+                })
+            };
+        };
+        helper.socketNotificationReceived("CONFIG", { instanceId: "race_inst", lat: 53.5511, lon: 9.9937, logLevel: "NONE" });
+        helper.socketNotificationReceived("CONFIG", { instanceId: "race_inst", lat: 48.1351, lon: 11.5820, logLevel: "NONE" });
+        resolveFirst();
+        await new Promise(resolve => setTimeout(resolve, 30));
+        assert.equal(fetchedUrls.length, 2);
+        assert.match(fetchedUrls[1], /48\.1351/);
     });
 });

@@ -752,5 +752,32 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
             mod.renderer = ren;
             assert.doesNotThrow(() => mod.updateTimeline(v));
         }
+
+        // Hostile SHOW_RADAR payloads: null entries, 500-bar DOM flood, NaN countdown, inverted bbox, NaN mins
+        mod.config = Object.assign({}, mod.defaults, { logLevel: "NONE" });
+        mod.start();
+        mod.socketNotificationReceived("SHOW_RADAR", {
+            instanceId: mod.identifier,
+            show: true,
+            rainSummary: { isNearbyOnly: false, startsInMin: NaN, durationMin: undefined },
+            rainTimeline: [null, ...Array.from({ length: 500 }, () => ({ rateMmH: 1 }))],
+            radarGrid: {
+                bbox: [305, 544, 303, 542],
+                rows: 3,
+                cols: 3,
+                frames: [
+                    { timestamp: new Date().toISOString(), mins: NaN, b64: "AAk=" },
+                    { timestamp: new Date().toISOString(), mins: 0, b64: "AAk=" }
+                ]
+            }
+        });
+        mod.applyRadarUpdate();
+        mod.updateRainChart();
+        assert.equal(mod.formatCountdownText(), "");
+        assert.ok(mod.domRefs.sparkline.children[0].children.length <= 48);
+        assert.equal(mod.renderer.radarBbox, null);
+        assert.equal(mod.renderer.radarFrames.length, 1);
+        mod.stopAnimation();
+        mod.clearDomCheckTimer();
     });
 });
