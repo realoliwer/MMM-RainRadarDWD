@@ -92,7 +92,8 @@ Configuration with all parameters and short explanation (see also table below)
         border: "none",                // e.g., "2px solid #ffffff"
         zoomLevel: 9,                  // Map Zoom (9-10 recommended for region view)
         cloudBlur: 12,                 // Softens radar pixels (0 = sharp grid, higher = softer clouds)
-        mapOpacity: 0.4,               // Base map opacity (0.0 - 1.0) for two-way mirror tuning
+        darkMode: true,                // TRUE: dark inverted map for mirrors. FALSE: bright full-color OSM map for dashboards.
+        mapOpacity: null,              // Base map opacity (0.0 - 1.0; null = auto: 0.4 in darkMode, 1.0 in bright mode)
         radarOpacity: 0.7,             // Radar cloud overlay opacity (0.0 - 1.0)
         mapTileUrl: "https://tile.openstreetmap.de/{z}/{x}/{y}.png", // Custom XYZ tile server URL
         markerSymbol: "fa-home",       // FontAwesome icon for your location
@@ -140,7 +141,8 @@ Configuration with all parameters and short explanation (see also table below)
 | `border` | String | `"none"` | CSS border property (e.g., `"2px solid #fff"`). |
 | `zoomLevel` | Number | `9` | Initial map zoom. (9-10 recommended for regional view). |
 | `cloudBlur` | Number | `12` | Value-space Gaussian smoothing strength applied to the raw radar grid before coloring (`0` = crisp bilinear interpolation only; higher values create softer cloud edges). |
-| `mapOpacity` | Number | `0.4` | Opacity (`0.0`–`1.0`) of the dark base map for mirror contrast fine-tuning. |
+| `darkMode` | Boolean | `true` | `true` applies an inverted dark map style for two-way mirrors; `false` renders bright full-color OSM tiles ideal for wall dashboards. |
+| `mapOpacity` | Number\|null | `null` | Opacity (`0.0`–`1.0`) of the base map. Leave `null` for automatic defaults (`0.4` when `darkMode: true`, `1.0` when `darkMode: false`). |
 | `radarOpacity` | Number | `0.7` | Opacity (`0.0`–`1.0`) of the radar cloud layer for mirror contrast fine-tuning. |
 | `mapTileUrl` | String | `"https://tile.openstreetmap.de/{z}/{x}/{y}.png"` | Custom XYZ map tile URL template (`{z}`, `{x}`, `{y}`). |
 | `markerSymbol` | String | `"fa-home"` | FontAwesome icon name for the center location marker. |

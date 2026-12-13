@@ -296,3 +296,18 @@
 .osmdark-map {
     filter: invert(100%) grayscale(100%) contrast(120%);
 }
+
+/* Bright / Dashboard Mode styling (darkMode: false) */
+.rainradar-wrapper.rainradar-light .rainradar-map {
+    background-color: #e8eaed;
+}
+
+.rainradar-wrapper.rainradar-light .radar-canvas-soft {
+    filter: blur(1px) saturate(1.3) contrast(1.1);
+}
+
+.rainradar-wrapper.rainradar-light .rainradar-attribution,
+.rainradar-wrapper.rainradar-light .rainradar-attribution a {
+    color: rgba(0, 0, 0, 0.7);
+    text-shadow: 0 0 2px rgba(255, 255, 255, 0.85);
+}

@@ -311,10 +311,14 @@
         const maxY = Math.min(numTiles - 1, Math.floor(centerTileY + halfTilesY));
 
         const tileUrlTemplate = config.mapTileUrl || DEFAULT_MAP_TILE_URL;
-        const mapOpacity = clampOpacity(config.mapOpacity, 0.4);
+        const isDark = config.darkMode !== false;
+        const defaultOpacity = isDark ? 0.4 : 1.0;
+        const mapOpacity = config.mapOpacity === null || config.mapOpacity === undefined
+            ? defaultOpacity
+            : clampOpacity(config.mapOpacity, defaultOpacity);
 
         const layer = document.createElement("div");
-        layer.className = "rainradar-tile-layer osmdark-map";
+        layer.className = isDark ? "rainradar-tile-layer osmdark-map" : "rainradar-tile-layer";
         layer.style.opacity = String(mapOpacity);
 
         let tileCount = 0;

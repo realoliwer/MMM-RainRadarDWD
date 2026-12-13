@@ -146,13 +146,19 @@
       "minimum": 0,
       "default": 12
     },
+    "darkMode": {
+      "type": "boolean",
+      "title": "Dark Mode Map",
+      "description": "Use inverted dark map tiles for two-way mirrors (true) or original full-color bright OSM tiles for dashboards (false).",
+      "default": true
+    },
     "mapOpacity": {
-      "type": "number",
+      "type": ["number", "null"],
       "title": "Base Map Opacity",
-      "description": "Opacity (0.0 to 1.0) of the dark base map layer for two-way mirror tuning.",
+      "description": "Opacity (0.0 to 1.0) of the base map layer. Leave null for automatic defaults (0.4 in darkMode, 1.0 in bright mode).",
       "minimum": 0,
       "maximum": 1,
-      "default": 0.4
+      "default": null
     },
     "radarOpacity": {
       "type": "number",

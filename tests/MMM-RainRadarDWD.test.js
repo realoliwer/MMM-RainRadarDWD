@@ -432,4 +432,32 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         scheduledTimeouts[1].fn();
         assert.equal(scheduledTimeouts[2].delay, 2500);
     });
+
+    it("supports darkMode true (default inverted mirror map) and darkMode false (bright full-color dashboard map)", () => {
+        // Dark mode default -> .rainradar-dark, .osmdark-map, auto opacity 0.4
+        const { mod: darkMod } = createModuleHarness("en");
+        darkMod.config = { logLevel: "NONE" };
+        darkMod.start();
+        darkMod.showRadar = true;
+        darkMod.updateDom();
+        darkMod.initBasemapAndObserver();
+
+        assert.ok(darkMod.domRefs.wrapper.classList.contains("rainradar-dark"));
+        const darkTiles = darkMod.domRefs.map.children[0];
+        assert.ok(darkTiles.className.includes("osmdark-map"));
+        assert.equal(darkTiles.style.opacity, "0.4");
+
+        // Bright / Dashboard mode -> .rainradar-light, no .osmdark-map, auto opacity 1.0
+        const { mod: lightMod } = createModuleHarness("en");
+        lightMod.config = { logLevel: "NONE", darkMode: false };
+        lightMod.start();
+        lightMod.showRadar = true;
+        lightMod.updateDom();
+        lightMod.initBasemapAndObserver();
+
+        assert.ok(lightMod.domRefs.wrapper.classList.contains("rainradar-light"));
+        const lightTiles = lightMod.domRefs.map.children[0];
+        assert.ok(!lightTiles.className.includes("osmdark-map"));
+        assert.equal(lightTiles.style.opacity, "1");
+    });
 });

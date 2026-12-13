@@ -58,7 +58,8 @@
             markerSymbol: "fa-home",
             markerColor: "#ff0000",
             cloudBlur: 12,
-            mapOpacity: 0.4,
+            darkMode: true,
+            mapOpacity: null,
             radarOpacity: 0.7,
             mapTileUrl: DEFAULT_MAP_TILE_URL,
 
@@ -250,6 +251,7 @@
             const legendPos = this.getValidLegendPosition();
             const hasDockedLegend = Boolean(this.config.showLegend && legendPos === "bottom");
 
+            wrapper.classList.add(this.config.darkMode === false ? "rainradar-light" : "rainradar-dark");
             if (hasChart) wrapper.classList.add("has-rain-chart");
             if (this.config.showTimeline) wrapper.classList.add("has-timeline");
             if (hasCountdown) wrapper.classList.add("has-countdown");
