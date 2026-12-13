@@ -864,6 +864,16 @@ module.exports = NodeHelper.create({
                 ? this.buildRadarGridPayload(radarData, nowMs, clampedPast, clampedFuture)
                 : null;
 
+            if (shouldShow && (!radarGrid || radarGrid.frames.length === 0)) {
+                this.log(
+                    "ERROR",
+                    `[${state.instanceId}] No radar frames matched the active time window (check system clock or DWD data freshness).`,
+                    config
+                );
+                this.scheduleRetry(state);
+                return;
+            }
+
             const queryDesc = viewportQuery.mode === "bbox"
                 ? `bbox(${viewportQuery.bbox.join(",")})`
                 : `distance(${viewportQuery.distanceMeters}m)`;

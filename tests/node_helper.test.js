@@ -633,5 +633,25 @@ describe("node_helper.js", () => {
         await new Promise(resolve => setTimeout(resolve, 30));
         assert.equal(fetchedUrls.length, 2);
         assert.match(fetchedUrls[1], /48\.1351/);
+
+        // 6) Stale DWD frames outside active time window (e.g. unsynced Pi clock) log ERROR & schedule retry
+        logs.length = 0;
+        notifications.length = 0;
+        const staleTs = new Date(Date.now() - 5 * 60 * 60000).toISOString();
+        global.fetch = async () => ({
+            ok: true,
+            json: async () => ({
+                bbox: [303, 542, 305, 544],
+                latlon_position: { x: 1, y: 1 },
+                radar: [{ timestamp: staleTs, precipitation_5: [[0, 0, 0], [0, 0, 0], [0, 0, 0]] }]
+            })
+        });
+        const staleState = configureInstance({
+            lat: 53.5511, lon: 9.9937, alwaysVisible: true, timePast: 60, timeFuture: 120, logLevel: "ERROR"
+        }, "stale_clock");
+        await helper.checkWeather("stale_clock");
+        assert.equal(notifications.length, 0);
+        assert.equal(staleState.retryAttempts, 1);
+        assert.ok(logs.some(([lvl, msg]) => lvl === "ERROR" && msg.includes("active time window")));
     });
 });
