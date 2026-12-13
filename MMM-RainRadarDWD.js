@@ -195,6 +195,8 @@
                 const prefix = `[${this.name}] `;
                 if (level === "ERROR") {
                     Log.error(prefix + message);
+                } else if (level === "DEBUG") {
+                    Log.info(`${prefix}[DEBUG] ${message}`);
                 } else {
                     Log.info(prefix + message);
                 }
@@ -224,7 +226,10 @@
             this.lastTickMs = 0;
             this.lastDisplayedFrameIdx = -1;
 
-            this.log("INFO", "Module version 1.1.0 started.");
+            this.log(
+                "INFO",
+                `Module version 1.1.0 started (zoom=${this.config.zoomLevel}, darkMode=${this.config.darkMode !== false}, smoothAnimation=${this.config.smoothAnimation}, language=${this.config.language}).`
+            );
             this.loadCustomTranslations();
             this.sendSocketNotification("CONFIG", Object.assign({}, this.config, {
                 instanceId: this.getInstanceId()
@@ -555,14 +560,22 @@
         initBasemapAndObserver: function() {
             const lib = globalThis.MMMRainRadarDWD;
             const mapContainer = this.domRefs.map;
-            if (!lib || !mapContainer) return false;
+            if (!lib) {
+                this.log("ERROR", "radarRenderer.js is not loaded. Cannot initialize radar map.");
+                return false;
+            }
+            if (!mapContainer) return false;
 
             if (!this.renderer) {
                 this.renderer = new lib.RadarCanvasRenderer(this.config);
             }
 
-            lib.renderOsmBasemap(mapContainer, this.config);
+            const tileCount = lib.renderOsmBasemap(mapContainer, this.config);
             this.basemapInitialized = true;
+            this.log(
+                "DEBUG",
+                `Basemap rendered: ${tileCount} tiles (z=${this.config.zoomLevel}, darkMode=${this.config.darkMode !== false}).`
+            );
 
             if (!this.resizeObserver && typeof ResizeObserver !== "undefined") {
                 this.resizeObserver = new ResizeObserver(() => {
@@ -582,7 +595,11 @@
 
         applyRadarUpdate: function() {
             const lib = globalThis.MMMRainRadarDWD;
-            if (!lib || !this.showRadar || this.isSuspended) {
+            if (!this.showRadar || this.isSuspended) {
+                return;
+            }
+            if (!lib) {
+                this.log("ERROR", "radarRenderer.js is not loaded. Cannot render radar.");
                 return;
             }
 
@@ -598,6 +615,10 @@
                 const grid = this.pendingRadarGrid;
                 this.pendingRadarGrid = null;
                 if (this.renderer.ingestGrid(grid, this.domRefs.canvas, this.domRefs.map)) {
+                    this.log(
+                        "DEBUG",
+                        `Radar grid ready: ${this.renderer.radarFrames.length} frames (${this.renderer.gridRows}x${this.renderer.gridCols}, scale=${this.renderer.gridScale}), canvas=${this.renderer.canvasWidth}x${this.renderer.canvasHeight}, smoothAnimation=${this.config.smoothAnimation}.`
+                    );
                     this.lastDisplayedFrameIdx = -1;
                     this.startAnimation(true);
                     return;
@@ -650,14 +671,14 @@
 
         suspend: function() {
             this.isSuspended = true;
-            this.log("INFO", "Module suspended. Stopping radar animation.");
+            this.log("DEBUG", "Module suspended. Stopping radar animation.");
             this.clearDomCheckTimer();
             this.stopAnimation();
         },
 
         resume: function() {
             this.isSuspended = false;
-            this.log("INFO", "Module resumed. Restarting radar animation.");
+            this.log("DEBUG", "Module resumed. Restarting radar animation.");
             if (!this.showRadar) return;
 
             if (!this.basemapInitialized && !this.domRefs.map) {

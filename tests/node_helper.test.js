@@ -92,7 +92,7 @@ describe("node_helper.js", () => {
         };
     }
 
-    it("respects logLevel NONE, ERROR, INFO, DEBUG and prefixes via MagicMirror logger", () => {
+    it("respects logLevel NONE, ERROR, INFO, DEBUG and routes DEBUG via Log.info so MagicMirror does not swallow it", () => {
         const cfgNone = { logLevel: "NONE" };
         helper.log("ERROR", "hidden", cfgNone);
         assert.equal(logs.length, 0);
@@ -104,8 +104,37 @@ describe("node_helper.js", () => {
         assert.deepEqual(logs, [
             ["ERROR", "[MMM-RainRadarDWD] err-msg"],
             ["INFO", "[MMM-RainRadarDWD] info-msg"],
-            ["DEBUG", "[MMM-RainRadarDWD] dbg-msg"]
+            ["INFO", "[MMM-RainRadarDWD] [DEBUG] dbg-msg"]
         ]);
+    });
+
+    it("logs ERROR on invalid coordinates and avoids repeating unchanged INFO logs on steady weather", async () => {
+        const nowMs = Date.now();
+        configureInstance({ lat: "invalid", lon: 9.9937, logLevel: "ERROR" }, "bad_coords");
+        await helper.checkWeather("bad_coords");
+        assert.ok(logs.some(([lvl, msg]) => lvl === "ERROR" && msg.includes("Invalid coordinates")));
+
+        // Steady dry weather: first check logs INFO, second unchanged check logs nothing at INFO level
+        logs.length = 0;
+        global.fetch = async () => ({
+            ok: true,
+            json: async () => ({
+                bbox: [303, 542, 305, 544],
+                latlon_position: { x: 1.0, y: 1.0 },
+                radar: [makeSlot(nowMs, 0, 0)]
+            })
+        });
+        configureInstance({
+            lat: 53.5511, lon: 9.9937, alwaysVisible: false, minPrecipitation: 0.1, logLevel: "INFO"
+        }, "steady");
+
+        await helper.checkWeather("steady");
+        const firstInfoCount = logs.filter(([lvl]) => lvl === "INFO").length;
+        assert.equal(firstInfoCount, 1);
+
+        await helper.checkWeather("steady");
+        const secondInfoCount = logs.filter(([lvl]) => lvl === "INFO").length;
+        assert.equal(secondInfoCount, 1, "Unchanged visibility state should not spam INFO logs");
     });
 
     it("computes distance queries for regional zoom, bbox queries for country zoom (<=6), and downsamples + Byte-RLE encodes", () => {

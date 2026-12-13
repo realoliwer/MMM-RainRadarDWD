@@ -70,7 +70,8 @@ module.exports = NodeHelper.create({
                 retryTimer: null,
                 retryAttempts: 0,
                 isCheckingWeather: false,
-                lastShown: false
+                lastShown: false,
+                hasCheckedOnce: false
             });
         }
         return this.instances.get(key);
@@ -99,7 +100,8 @@ module.exports = NodeHelper.create({
             if (level === "ERROR") {
                 Log.error(prefix + message);
             } else if (level === "DEBUG") {
-                Log.debug(prefix + message);
+                // Route module-level DEBUG via Log.info so MagicMirror's default global logLevel doesn't swallow it.
+                Log.info(`${prefix}[DEBUG] ${message}`);
             } else {
                 Log.info(prefix + message);
             }
@@ -113,7 +115,20 @@ module.exports = NodeHelper.create({
             state.config = payload;
             state.retryAttempts = 0;
             state.lastShown = false;
-            this.log("INFO", `[${instanceId}] Configuration received. Starting radar monitor...`, state.config);
+            state.hasCheckedOnce = false;
+            const {
+                lat,
+                lon,
+                zoomLevel = 9,
+                rainSearchRadius = 0,
+                minPrecipitation = 0.1,
+                alwaysVisible = false
+            } = payload;
+            this.log(
+                "INFO",
+                `[${instanceId}] Radar monitor started (lat=${lat}, lon=${lon}, zoom=${zoomLevel}, radius=${rainSearchRadius}km, minPrecip=${minPrecipitation}mm/h, alwaysVisible=${alwaysVisible}).`,
+                state.config
+            );
 
             this.clearInstanceTimers(state);
             this.checkWeather(instanceId);
@@ -128,6 +143,7 @@ module.exports = NodeHelper.create({
         const configuredInterval = Math.max(Number(state.config?.updateInterval) || 600000, 60000);
         // When the radar is visible, cap polling at 5 minutes to stay aligned with DWD 5-min updates.
         const interval = isVisible ? Math.min(configuredInterval, VISIBLE_POLL_INTERVAL_MS) : configuredInterval;
+        this.log("DEBUG", `[${state.instanceId}] Polling interval set to ${Math.round(interval / 1000)}s (visible=${isVisible}).`, state.config);
         state.updateTimer = setInterval(() => {
             this.log("DEBUG", `[${state.instanceId}] Regular update interval reached.`, state.config);
             this.checkWeather(state.instanceId);
@@ -378,7 +394,7 @@ module.exports = NodeHelper.create({
                 return bestMatch;
             }
         } catch (error) {
-            this.log("ERROR", `[Weather] Precipitation type lookup failed (${error.message}). Falling back to 'rain'.`, config);
+            this.log("INFO", `[Weather] Precipitation type lookup failed (${error.message}). Falling back to 'rain'.`, config);
         }
 
         return "rain";
@@ -466,6 +482,16 @@ module.exports = NodeHelper.create({
                 rateMmH: slot.centerRateMmH
             }));
 
+        let centerPeakMmH = 0;
+        let areaPeakMmH = 0;
+        for (const slot of slots) {
+            if (slot.timestampMs <= triggerLimitMs) {
+                if (slot.centerRateMmH > centerPeakMmH) centerPeakMmH = slot.centerRateMmH;
+                if (slot.areaRateMmH > areaPeakMmH) areaPeakMmH = slot.areaRateMmH;
+            }
+        }
+        const stats = { centerPeakMmH, areaPeakMmH };
+
         const firstCenterWetIndex = slots.findIndex(
             slot => slot.isCenterWet && slot.timestampMs <= triggerLimitMs
         );
@@ -477,7 +503,8 @@ module.exports = NodeHelper.create({
             return {
                 hasPrecipitation: false,
                 rainSummary: null,
-                rainTimeline
+                rainTimeline,
+                stats
             };
         }
 
@@ -499,7 +526,8 @@ module.exports = NodeHelper.create({
                     firstTimestampMs: firstAreaWet.timestampMs,
                     firstTimestamp: firstAreaWet.timestamp
                 },
-                rainTimeline
+                rainTimeline,
+                stats
             };
         }
 
@@ -540,7 +568,8 @@ module.exports = NodeHelper.create({
                 firstTimestampMs: firstWet.timestampMs,
                 firstTimestamp: firstWet.timestamp
             },
-            rainTimeline
+            rainTimeline,
+            stats
         };
     },
 
@@ -636,6 +665,12 @@ module.exports = NodeHelper.create({
             timeFuture = 120
         } = config;
 
+        if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lon))) {
+            this.log("ERROR", `[${state.instanceId}] Invalid coordinates configured (lat=${lat}, lon=${lon}).`, config);
+            state.isCheckingWeather = false;
+            return;
+        }
+
         try {
             this.log("DEBUG", `[${state.instanceId}] --- RADAR WEATHER CHECK STARTED ---`, config);
 
@@ -671,6 +706,14 @@ module.exports = NodeHelper.create({
                 }
             }
 
+            if (radarData.frames.length === 0) {
+                this.log(
+                    "ERROR",
+                    `[${state.instanceId}] No radar frames returned by Bright Sky (verify lat=${lat}, lon=${lon} is within DWD coverage).`,
+                    config
+                );
+            }
+
             let precipType = null;
             if (analysis.hasPrecipitation) {
                 precipType = await this.fetchPrecipitationType(lat, lon, analysis.rainSummary.firstTimestampMs, config);
@@ -681,26 +724,42 @@ module.exports = NodeHelper.create({
                 ? this.buildRadarGridPayload(radarData, nowMs, clampedPast, clampedFuture)
                 : null;
 
+            const queryDesc = viewportQuery.mode === "bbox"
+                ? `bbox(${viewportQuery.bbox.join(",")})`
+                : `distance(${viewportQuery.distanceMeters}m)`;
+            const gridDesc = radarGrid
+                ? `${radarGrid.rows}x${radarGrid.cols} (scale=${radarGrid.scale}, frames=${radarGrid.frames.length})`
+                : `probe(${radarData.rows}x${radarData.cols}, frames=${radarData.frames.length})`;
+            this.log(
+                "DEBUG",
+                `[${state.instanceId}] Analysis: centerPeak=${analysis.stats.centerPeakMmH} mm/h, areaPeak(${rainSearchRadius}km)=${analysis.stats.areaPeakMmH} mm/h, threshold=${minPrecipitation} mm/h | query=${queryDesc}, grid=${gridDesc}`,
+                config
+            );
+
+            const visibilityChanged = !state.hasCheckedOnce || shouldShow !== state.lastShown;
+            const statusLogLevel = visibilityChanged ? "INFO" : "DEBUG";
+
             if (analysis.hasPrecipitation) {
                 const { isNearbyOnly, isOngoing, startsInMin, durationMin, peakRateMmH } = analysis.rainSummary;
                 const timingInfo = isNearbyOnly
                     ? `nearby within ${rainSearchRadius} km`
                     : (isOngoing ? `ongoing (~${durationMin} min)` : `in ~${startsInMin} min (~${durationMin} min)`);
                 this.log(
-                    "INFO",
-                    `[${state.instanceId}] Precipitation detected (${precipType}, ${timingInfo}, peak ${peakRateMmH} mm/h, threshold ${minPrecipitation} mm/h). Radar will be shown.`,
+                    statusLogLevel,
+                    `[${state.instanceId}] Precipitation detected (${precipType}, ${timingInfo}, peak ${peakRateMmH} mm/h, threshold ${minPrecipitation} mm/h). Radar shown.`,
                     config
                 );
             } else if (!alwaysVisible) {
                 this.log(
-                    "INFO",
-                    `[${state.instanceId}] No precipitation >= ${minPrecipitation} mm/h expected within ${showIfRainWithin} min (radius ${rainSearchRadius} km). Hiding radar.`,
+                    statusLogLevel,
+                    `[${state.instanceId}] No precipitation >= ${minPrecipitation} mm/h expected within ${showIfRainWithin} min (radius ${rainSearchRadius} km). Radar hidden.`,
                     config
                 );
             } else {
-                this.log("DEBUG", `[${state.instanceId}] No precipitation detected, keeping radar visible due to alwaysVisible.`, config);
+                this.log(statusLogLevel, `[${state.instanceId}] No precipitation detected, keeping radar visible due to alwaysVisible.`, config);
             }
 
+            state.hasCheckedOnce = true;
             if (shouldShow !== state.lastShown) {
                 state.lastShown = shouldShow;
                 this.scheduleRegularUpdates(state, shouldShow);
