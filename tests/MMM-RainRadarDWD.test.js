@@ -460,4 +460,72 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         assert.ok(!lightTiles.className.includes("osmdark-map"));
         assert.equal(lightTiles.style.opacity, "1");
     });
+
+    it("handles {s} tile subdomains, external getDom recovery, minute-aligned timeline, single-frame idle, and gridScale offset", () => {
+        const { mod, scheduledTimeouts, scheduledRafs, stats } = createModuleHarness("en");
+        mod.config = {
+            logLevel: "NONE",
+            lat: 53.5511,
+            lon: 9.9937,
+            zoomLevel: 9,
+            mapTileUrl: "https://{s}.tiles.example/{z}/{x}/{y}.png",
+            smoothAnimation: false,
+            frameStep: 10
+        };
+        mod.start();
+        mod.showRadar = true;
+        mod.updateDom();
+
+        const baseMs = Date.UTC(2026, 11, 13, 10, 0, 0);
+        const emptyB64 = Buffer.from([0, 9]).toString("base64");
+
+        // Single-frame grid must render once and NOT schedule any repeating timer/rAF
+        mod.pendingRadarGrid = {
+            bbox: [300, 540, 311, 551],
+            rows: 3,
+            cols: 3,
+            scale: 4,
+            frames: [{ timestamp: new Date(baseMs).toISOString(), mins: 0, b64: emptyB64 }]
+        };
+        mod.applyRadarUpdate();
+        assert.equal(mod.animationTimer, null);
+        assert.equal(mod.animationRafId, null);
+
+        // {s} subdomain replaced and crossOrigin not forced
+        const tileImg = mod.domRefs.map.children[0].children[0];
+        assert.match(tileImg.src, /^https:\/\/[abc]\.tiles\.example\/9\/\d+\/\d+\.png$/);
+        assert.equal(tileImg.crossOrigin, "");
+
+        // gridScale=4 applies (scale - 1) * 0.5 = 1.5 block-center offset
+        const r = mod.renderer;
+        const centerIdx = Math.floor(r.canvasHeight / 2) * r.canvasWidth + Math.floor(r.canvasWidth / 2);
+        const expectedCol = (542.765 - 540 - 1.5) / 4;
+        const expectedRow = (304.388 - 300 - 1.5) / 4;
+        assert.ok(Math.abs(r.pixelToCol[centerIdx] - expectedCol) < 0.15);
+        assert.ok(Math.abs(r.pixelToRow[centerIdx] - expectedRow) < 0.15);
+
+        // Minute-aligned timeline matches NOW marker even with asymmetric frame steps [-15, -10, 0, 10, 20]
+        r.radarFrames = [-15, -10, 0, 10, 20].map(m => ({
+            time: new Date(baseMs + m * 60000),
+            mins: m,
+            grid: new Float32Array(9)
+        }));
+        mod.updateTimeline(2); // frame index 2 is mins === 0
+        assert.equal(mod.domRefs.timelineProgress.style.width, mod.domRefs.timelineNow.style.left);
+
+        // External getDom() while radar is visible disconnects old observer, resets flag, and recovers cleanly
+        const prevMapEl = mod.domRefs.map;
+        const timersBefore = scheduledTimeouts.length;
+        mod.updateDom();
+        assert.notEqual(mod.domRefs.map, prevMapEl);
+        assert.equal(stats.observerDisconnected, 1);
+        assert.equal(mod.basemapInitialized, false);
+        assert.ok(scheduledTimeouts.length > timersBefore);
+        scheduledTimeouts[scheduledTimeouts.length - 1].fn();
+        assert.equal(mod.basemapInitialized, true);
+        assert.ok(mod.domRefs.map.children.length === 1);
+        assert.equal(scheduledRafs.length, 0);
+        mod.stopAnimation();
+        mod.clearDomCheckTimer();
+    });
 });

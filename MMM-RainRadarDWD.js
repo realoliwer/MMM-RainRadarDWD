@@ -187,8 +187,8 @@
         },
 
         log: function(level, message) {
-            const configuredKey = (this.config?.logLevel || "INFO").toUpperCase();
-            const configLevel = LOG_LEVELS[configuredKey] ?? LOG_LEVELS.INFO;
+            const configuredKey = (this.config?.logLevel || "ERROR").toUpperCase();
+            const configLevel = LOG_LEVELS[configuredKey] ?? LOG_LEVELS.ERROR;
             const msgLevel = LOG_LEVELS[level] ?? LOG_LEVELS.INFO;
 
             if (msgLevel <= configLevel) {
@@ -216,6 +216,7 @@
             this.domRefs = {};
             this.basemapInitialized = false;
             this.resizeObserver = null;
+            this.observedMapEl = null;
             this.domCheckTimer = null;
             this.animationTimer = null;
             this.animationRafId = null;
@@ -237,6 +238,16 @@
         },
 
         getDom: function() {
+            const needsReinit = this.showRadar && this.basemapInitialized;
+            if (needsReinit) {
+                if (this.resizeObserver) {
+                    this.resizeObserver.disconnect();
+                    this.resizeObserver = null;
+                }
+                this.observedMapEl = null;
+                this.basemapInitialized = false;
+            }
+
             const wrapper = document.createElement("div");
             wrapper.className = "rainradar-wrapper";
             wrapper.dataset.instanceId = this.getInstanceId();
@@ -321,6 +332,10 @@
             footerEl.style.display = (hasChart || hasDockedLegend) ? "flex" : "none";
             wrapper.appendChild(footerEl);
             this.domRefs.footer = footerEl;
+
+            if (needsReinit && !this.isSuspended) {
+                this.waitForMapContainer();
+            }
 
             return wrapper;
         },
@@ -488,9 +503,23 @@
             const clampedProgress = Math.max(0, Math.min(progressFloat, total - 1));
             const frameIdx = Math.min(Math.round(clampedProgress), total - 1);
             const item = frames[frameIdx];
+            const firstMins = frames[0].mins;
+            const lastMins = frames[total - 1].mins;
+            const span = lastMins - firstMins;
 
             if (progressEl && item) {
-                const pct = total > 1 ? (clampedProgress / (total - 1)) * 100 : 100;
+                let pct = 100;
+                if (total > 1) {
+                    if (span > 0) {
+                        const idxA = Math.floor(clampedProgress);
+                        const idxB = Math.min(idxA + 1, total - 1);
+                        const frac = clampedProgress - idxA;
+                        const currentMins = frames[idxA].mins + (frames[idxB].mins - frames[idxA].mins) * frac;
+                        pct = Math.max(0, Math.min(100, ((currentMins - firstMins) / span) * 100));
+                    } else {
+                        pct = (clampedProgress / (total - 1)) * 100;
+                    }
+                }
                 progressEl.style.width = `${pct.toFixed(1)}%`;
                 if (item.mins < 0) {
                     progressEl.style.backgroundColor = "#aaaaaa";
@@ -502,10 +531,6 @@
             }
 
             if (nowMarkerEl) {
-                const firstMins = frames[0].mins;
-                const lastMins = frames[total - 1].mins;
-                const span = lastMins - firstMins;
-
                 if (span > 0 && firstMins <= 0 && lastMins >= 0) {
                     const nowPct = ((0 - firstMins) / span) * 100;
                     nowMarkerEl.style.display = "block";
@@ -577,17 +602,25 @@
                 `Basemap rendered: ${tileCount} tiles (z=${this.config.zoomLevel}, darkMode=${this.config.darkMode !== false}).`
             );
 
-            if (!this.resizeObserver && typeof ResizeObserver !== "undefined") {
-                this.resizeObserver = new ResizeObserver(() => {
-                    if (!this.showRadar || !this.domRefs.map) return;
-                    this.log("DEBUG", "Map container resized. Refreshing OSM tiles and radar canvas.");
-                    lib.renderOsmBasemap(this.domRefs.map, this.config);
-                    if (this.renderer && this.domRefs.canvas && this.renderer.radarBbox) {
-                        this.renderer.buildProjectionLut(this.domRefs.canvas, this.domRefs.map);
-                        this.renderFrameAt(this.animProgress);
-                    }
-                });
-                this.resizeObserver.observe(mapContainer);
+            if (typeof ResizeObserver !== "undefined") {
+                if (this.resizeObserver && this.observedMapEl !== mapContainer) {
+                    this.resizeObserver.disconnect();
+                    this.resizeObserver = null;
+                    this.observedMapEl = null;
+                }
+                if (!this.resizeObserver) {
+                    this.resizeObserver = new ResizeObserver(() => {
+                        if (!this.showRadar || !this.domRefs.map) return;
+                        this.log("DEBUG", "Map container resized. Refreshing OSM tiles and radar canvas.");
+                        lib.renderOsmBasemap(this.domRefs.map, this.config);
+                        if (this.renderer && this.domRefs.canvas && this.renderer.radarBbox) {
+                            this.renderer.buildProjectionLut(this.domRefs.canvas, this.domRefs.map);
+                            this.renderFrameAt(this.animProgress);
+                        }
+                    });
+                    this.resizeObserver.observe(mapContainer);
+                    this.observedMapEl = mapContainer;
+                }
             }
 
             return true;
@@ -603,12 +636,13 @@
                 return;
             }
 
+            let didInitBasemap = false;
             if (!this.basemapInitialized) {
                 if (!this.domRefs.map) {
                     this.log("DEBUG", "Map container not in DOM yet. Skipping initialization.");
                     return;
                 }
-                this.initBasemapAndObserver();
+                didInitBasemap = this.initBasemapAndObserver();
             }
 
             if (this.pendingRadarGrid && this.renderer) {
@@ -627,6 +661,11 @@
 
             const frames = this.renderer ? this.renderer.radarFrames : [];
             if (frames.length > 0) {
+                if (didInitBasemap && this.domRefs.canvas && this.renderer.radarBbox) {
+                    this.renderer.buildProjectionLut(this.domRefs.canvas, this.domRefs.map);
+                    this.lastDisplayedFrameIdx = -1;
+                    this.renderFrameAt(this.animProgress);
+                }
                 if (!this.animationTimer && !this.animationRafId) {
                     this.startAnimation(false);
                 } else {
@@ -704,13 +743,12 @@
                 this.resizeObserver.disconnect();
                 this.resizeObserver = null;
             }
+            this.observedMapEl = null;
             if (this.renderer) {
                 this.renderer.dispose();
                 this.renderer = null;
             }
-            if (this.domRefs.map) {
-                this.domRefs.map.replaceChildren();
-            }
+            // Keep existing map tiles in place during updateDom(500) fade-out; MagicMirror replaces the DOM afterwards.
             this.basemapInitialized = false;
             this.animProgress = 0;
             this.lastDisplayedFrameIdx = -1;
@@ -821,12 +859,18 @@
             }
 
             const maxIdx = frames.length - 1;
+            if (maxIdx === 0) {
+                this.animationTimer = null;
+                this.animationRafId = null;
+                return;
+            }
+
             const baseSpeedMs = Math.max(200, Number(this.config.animationSpeed) || 2000);
             const endDelay = Math.max(0, Number(this.config.loopEndDelay) || 0);
 
-            // Discrete stepping mode (or single frame)
-            if (!this.config.smoothAnimation || maxIdx === 0) {
-                const isLast = maxIdx > 0 && Math.round(this.animProgress) >= maxIdx;
+            // Discrete stepping mode
+            if (!this.config.smoothAnimation) {
+                const isLast = Math.round(this.animProgress) >= maxIdx;
                 const delay = isLast ? baseSpeedMs + endDelay : baseSpeedMs;
 
                 this.animationTimer = setTimeout(() => {

@@ -92,7 +92,7 @@
     "animationSpeed": {
       "type": "integer",
       "title": "Animation Speed (ms)",
-      "description": "Milliseconds per radar animation frame (2000 recommended for smooth CSS cross-fade).",
+      "description": "Milliseconds per frameStep interval (controls playback speed in both smooth advection and discrete stepping modes).",
       "minimum": 200,
       "default": 2000
     },
@@ -171,7 +171,7 @@
     "mapTileUrl": {
       "type": "string",
       "title": "Map Tile URL",
-      "description": "Custom XYZ tile server URL template containing {z}, {x}, and {y} placeholders.",
+      "description": "Custom XYZ tile server URL template containing {z}, {x}, and {y} (plus optional {s} subdomain) placeholders.",
       "default": "https://tile.openstreetmap.de/{z}/{x}/{y}.png"
     },
     "showLegend": {

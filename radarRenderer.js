@@ -321,11 +321,14 @@
         layer.className = isDark ? "rainradar-tile-layer osmdark-map" : "rainradar-tile-layer";
         layer.style.opacity = String(mapOpacity);
 
+        const subdomains = ["a", "b", "c"];
         let tileCount = 0;
         for (let ty = minY; ty <= maxY; ty++) {
             for (let tx = minX; tx <= maxX; tx++) {
                 const wrappedX = ((tx % numTiles) + numTiles) % numTiles;
+                const sub = subdomains[Math.abs(tx + ty) % subdomains.length];
                 const url = tileUrlTemplate
+                    .replace("{s}", sub)
                     .replace("{z}", String(tileZoom))
                     .replace("{x}", String(wrappedX))
                     .replace("{y}", String(ty));
@@ -334,7 +337,6 @@
                 img.className = "rainradar-tile";
                 img.alt = "";
                 img.decoding = "async";
-                img.crossOrigin = "anonymous";
                 img.referrerPolicy = "no-referrer-when-downgrade";
                 img.src = url;
 
@@ -411,7 +413,9 @@
             const resCss = MERCATOR_RES_Z0 / (2 ** zoom);
             const bboxTop = this.radarBbox[0];
             const bboxLeft = this.radarBbox[1];
-            const invGridScale = 1 / Math.max(1, this.gridScale);
+            const safeScale = Math.max(1, this.gridScale);
+            const invGridScale = 1 / safeScale;
+            const scaleOffset = (safeScale - 1) * 0.5;
 
             let idx = 0;
             for (let py = 0; py < canvasH; py++) {
@@ -425,8 +429,8 @@
                     const lonDeg = (mx / MERCATOR_HALF_WORLD) * 180;
 
                     const dwd = lonLatToDwdPixel(lonDeg, latDeg);
-                    this.pixelToCol[idx] = (dwd.col - bboxLeft) * invGridScale;
-                    this.pixelToRow[idx] = (dwd.row - bboxTop) * invGridScale;
+                    this.pixelToCol[idx] = (dwd.col - bboxLeft - scaleOffset) * invGridScale;
+                    this.pixelToRow[idx] = (dwd.row - bboxTop - scaleOffset) * invGridScale;
                     idx++;
                 }
             }
@@ -488,7 +492,8 @@
                 }
             }
 
-            if (canvasEl && (bboxChanged || !this.pixelToCol)) {
+            const canvasDimMismatch = canvasEl && (canvasEl.width !== this.canvasWidth || canvasEl.height !== this.canvasHeight);
+            if (canvasEl && (bboxChanged || !this.pixelToCol || canvasDimMismatch)) {
                 this.buildProjectionLut(canvasEl, mapContainer);
             }
 
@@ -506,6 +511,11 @@
 
             const ctx = canvasEl && typeof canvasEl.getContext === "function" ? canvasEl.getContext("2d") : null;
             if (ctx && this.pixelToCol && this.pixelToRow && this.imageData) {
+                if (this.canvasWidth > 0 && this.canvasHeight > 0
+                    && (canvasEl.width !== this.canvasWidth || canvasEl.height !== this.canvasHeight)) {
+                    canvasEl.width = this.canvasWidth;
+                    canvasEl.height = this.canvasHeight;
+                }
                 const gridA = this.radarFrames[idxA].grid;
                 const gridB = this.radarFrames[idxB].grid;
                 const rows = this.gridRows;

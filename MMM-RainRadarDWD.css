@@ -279,7 +279,7 @@
     height: 100%;
     width: 0;
     background: #ffff00;
-    transition: width 0.35s linear, background-color 0.25s ease;
+    transition: background-color 0.25s ease;
 }
 
 .timeline-now-marker {
@@ -300,6 +300,10 @@
 /* Bright / Dashboard Mode styling (darkMode: false) */
 .rainradar-wrapper.rainradar-light .rainradar-map {
     background-color: #e8eaed;
+}
+
+.rainradar-wrapper.rainradar-light .rainradar-timeline {
+    background: rgba(0, 0, 0, 0.22);
 }
 
 .rainradar-wrapper.rainradar-light .radar-canvas-soft {

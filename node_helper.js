@@ -46,6 +46,20 @@ function lonLatToDwdPixel(lonDeg, latDeg) {
     return { col, row };
 }
 
+function parseValidCoordinate(value, min, max) {
+    if (value === null || value === undefined || typeof value === "boolean") {
+        return null;
+    }
+    if (typeof value === "string" && value.trim() === "") {
+        return null;
+    }
+    const num = Number(value);
+    if (!Number.isFinite(num) || num < min || num > max) {
+        return null;
+    }
+    return num;
+}
+
 module.exports = NodeHelper.create({
     start: function() {
         this.instances = new Map();
@@ -91,8 +105,8 @@ module.exports = NodeHelper.create({
 
     log: function(level, message, config = null) {
         const activeConfig = config || this.instances?.values().next().value?.config;
-        const configuredKey = (activeConfig?.logLevel || "INFO").toUpperCase();
-        const configLevel = LOG_LEVELS[configuredKey] ?? LOG_LEVELS.INFO;
+        const configuredKey = (activeConfig?.logLevel || "ERROR").toUpperCase();
+        const configLevel = LOG_LEVELS[configuredKey] ?? LOG_LEVELS.ERROR;
         const msgLevel = LOG_LEVELS[level] ?? LOG_LEVELS.INFO;
 
         if (msgLevel <= configLevel) {
@@ -665,7 +679,9 @@ module.exports = NodeHelper.create({
             timeFuture = 120
         } = config;
 
-        if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lon))) {
+        const parsedLat = parseValidCoordinate(lat, -90, 90);
+        const parsedLon = parseValidCoordinate(lon, -180, 180);
+        if (parsedLat === null || parsedLon === null) {
             this.log("ERROR", `[${state.instanceId}] Invalid coordinates configured (lat=${lat}, lon=${lon}).`, config);
             state.isCheckingWeather = false;
             return;
@@ -675,32 +691,35 @@ module.exports = NodeHelper.create({
             this.log("DEBUG", `[${state.instanceId}] --- RADAR WEATHER CHECK STARTED ---`, config);
 
             const nowMs = Date.now();
+            const baseNowMs = Math.floor(nowMs / (RADAR_SLOT_MINUTES * 60000)) * (RADAR_SLOT_MINUTES * 60000);
+            const clampedShowWithin = Math.max(5, Math.min(Number(showIfRainWithin) || 120, 120));
             const clampedPast = Math.max(0, Math.min(Number(timePast) || 0, 120));
             const clampedFuture = Math.max(0, Math.min(Number(timeFuture) || 0, 120));
             const viewportQuery = this.computeViewportQuery(config);
             const detectDistanceMeters = Math.round(Math.max(0, Math.min(Number(rainSearchRadius) || 0, MAX_SEARCH_RADIUS_KM)) * 1000);
-            const forecastHorizon = Math.max(showIfRainWithin, SPARKLINE_HORIZON_MINUTES, clampedFuture);
+            const forecastHorizon = Math.max(clampedShowWithin, SPARKLINE_HORIZON_MINUTES, clampedFuture);
+            const fullStartMs = Math.min(baseNowMs - clampedPast * 60000, nowMs - RADAR_SLOT_MINUTES * 60000);
 
             let radarData;
             let analysis;
 
             if (alwaysVisible || state.lastShown) {
-                const startIso = new Date(nowMs - Math.max(clampedPast, RADAR_SLOT_MINUTES) * 60000).toISOString();
+                const startIso = new Date(fullStartMs).toISOString();
                 const endIso = new Date(nowMs + forecastHorizon * 60000).toISOString();
-                radarData = await this.fetchRadarData(lat, lon, viewportQuery, startIso, endIso, config);
-                analysis = this.analyzeRadarFrames(radarData, nowMs, showIfRainWithin, minPrecipitation, rainSearchRadius);
+                radarData = await this.fetchRadarData(parsedLat, parsedLon, viewportQuery, startIso, endIso, config);
+                analysis = this.analyzeRadarFrames(radarData, nowMs, clampedShowWithin, minPrecipitation, rainSearchRadius);
             } else {
                 const startIso = new Date(nowMs - RADAR_SLOT_MINUTES * 60000).toISOString();
-                const endIso = new Date(nowMs + Math.max(showIfRainWithin, SPARKLINE_HORIZON_MINUTES) * 60000).toISOString();
+                const endIso = new Date(nowMs + Math.max(clampedShowWithin, SPARKLINE_HORIZON_MINUTES) * 60000).toISOString();
                 const probeQuery = { mode: "distance", distanceMeters: detectDistanceMeters };
-                const probeData = await this.fetchRadarData(lat, lon, probeQuery, startIso, endIso, config);
-                analysis = this.analyzeRadarFrames(probeData, nowMs, showIfRainWithin, minPrecipitation, rainSearchRadius);
+                const probeData = await this.fetchRadarData(parsedLat, parsedLon, probeQuery, startIso, endIso, config);
+                analysis = this.analyzeRadarFrames(probeData, nowMs, clampedShowWithin, minPrecipitation, rainSearchRadius);
 
                 if (analysis.hasPrecipitation) {
-                    const fullStartIso = new Date(nowMs - Math.max(clampedPast, RADAR_SLOT_MINUTES) * 60000).toISOString();
+                    const fullStartIso = new Date(fullStartMs).toISOString();
                     const fullEndIso = new Date(nowMs + forecastHorizon * 60000).toISOString();
-                    radarData = await this.fetchRadarData(lat, lon, viewportQuery, fullStartIso, fullEndIso, config);
-                    analysis = this.analyzeRadarFrames(radarData, nowMs, showIfRainWithin, minPrecipitation, rainSearchRadius);
+                    radarData = await this.fetchRadarData(parsedLat, parsedLon, viewportQuery, fullStartIso, fullEndIso, config);
+                    analysis = this.analyzeRadarFrames(radarData, nowMs, clampedShowWithin, minPrecipitation, rainSearchRadius);
                 } else {
                     radarData = probeData;
                 }
@@ -709,14 +728,14 @@ module.exports = NodeHelper.create({
             if (radarData.frames.length === 0) {
                 this.log(
                     "ERROR",
-                    `[${state.instanceId}] No radar frames returned by Bright Sky (verify lat=${lat}, lon=${lon} is within DWD coverage).`,
+                    `[${state.instanceId}] No radar frames returned by Bright Sky (verify lat=${parsedLat}, lon=${parsedLon} is within DWD coverage).`,
                     config
                 );
             }
 
             let precipType = null;
             if (analysis.hasPrecipitation) {
-                precipType = await this.fetchPrecipitationType(lat, lon, analysis.rainSummary.firstTimestampMs, config);
+                precipType = await this.fetchPrecipitationType(parsedLat, parsedLon, analysis.rainSummary.firstTimestampMs, config);
             }
 
             const shouldShow = alwaysVisible || analysis.hasPrecipitation;
@@ -752,7 +771,7 @@ module.exports = NodeHelper.create({
             } else if (!alwaysVisible) {
                 this.log(
                     statusLogLevel,
-                    `[${state.instanceId}] No precipitation >= ${minPrecipitation} mm/h expected within ${showIfRainWithin} min (radius ${rainSearchRadius} km). Radar hidden.`,
+                    `[${state.instanceId}] No precipitation >= ${minPrecipitation} mm/h expected within ${clampedShowWithin} min (radius ${rainSearchRadius} km). Radar hidden.`,
                     config
                 );
             } else {

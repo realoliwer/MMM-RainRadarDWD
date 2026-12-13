@@ -110,25 +110,42 @@ describe("node_helper.js", () => {
 
     it("logs ERROR on invalid coordinates and avoids repeating unchanged INFO logs on steady weather", async () => {
         const nowMs = Date.now();
-        configureInstance({ lat: "invalid", lon: 9.9937, logLevel: "ERROR" }, "bad_coords");
-        await helper.checkWeather("bad_coords");
-        assert.ok(logs.some(([lvl, msg]) => lvl === "ERROR" && msg.includes("Invalid coordinates")));
+        for (const bad of [
+            { lat: "invalid", lon: 9.9937 },
+            { lat: "", lon: 9.9937 },
+            { lat: null, lon: 9.9937 },
+            { lat: false, lon: 9.9937 },
+            { lat: 999, lon: 9.9937 }
+        ]) {
+            logs.length = 0;
+            configureInstance(Object.assign({ logLevel: "ERROR" }, bad), "bad_coords");
+            await helper.checkWeather("bad_coords");
+            assert.ok(
+                logs.some(([lvl, msg]) => lvl === "ERROR" && msg.includes("Invalid coordinates")),
+                `Expected invalid coordinate error for ${JSON.stringify(bad)}`
+            );
+        }
 
-        // Steady dry weather: first check logs INFO, second unchanged check logs nothing at INFO level
+        // Steady dry weather + invalid showIfRainWithin clamps safely without throwing; first check logs INFO, second logs nothing
         logs.length = 0;
-        global.fetch = async () => ({
-            ok: true,
-            json: async () => ({
-                bbox: [303, 542, 305, 544],
-                latlon_position: { x: 1.0, y: 1.0 },
-                radar: [makeSlot(nowMs, 0, 0)]
-            })
-        });
+        let lastUrl = "";
+        global.fetch = async (url) => {
+            lastUrl = url;
+            return {
+                ok: true,
+                json: async () => ({
+                    bbox: [303, 542, 305, 544],
+                    latlon_position: { x: 1.0, y: 1.0 },
+                    radar: [makeSlot(nowMs, 0, 0)]
+                })
+            };
+        };
         configureInstance({
-            lat: 53.5511, lon: 9.9937, alwaysVisible: false, minPrecipitation: 0.1, logLevel: "INFO"
+            lat: 53.5511, lon: 9.9937, alwaysVisible: false, showIfRainWithin: "abc", minPrecipitation: 0.1, logLevel: "INFO"
         }, "steady");
 
         await helper.checkWeather("steady");
+        assert.match(lastUrl, /date=/);
         const firstInfoCount = logs.filter(([lvl]) => lvl === "INFO").length;
         assert.equal(firstInfoCount, 1);
 

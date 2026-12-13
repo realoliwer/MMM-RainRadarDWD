@@ -3,7 +3,7 @@ This module has been developed mostly by vibe coding with an AI as I am not a re
 
 A smart Rain & Snow Radar module for [MagicMirror²](https://github.com/MagicMirrorOrg/MagicMirror) using data from GERMAN weather service (DWD). Hence it is only working for areas in Germany!
 
-It displays smooth, animated radar data (past and forecast) from the official **Deutscher Wetterdienst (DWD)** on a lightweight native dark map — **zero external CDN libraries, zero `npm install` required**.
+It displays smooth, animated radar data (past and forecast) from the official **Deutscher Wetterdienst (DWD)** on a lightweight native dark (or bright dashboard) map — **zero external CDN libraries, zero `npm install` required**.
 
 To keep your mirror clean, the module acts smartly: It stays completely hidden during sunny weather and only pops up if rain, snow, sleet, or hail is expected at your location within your configured timeframe.
 
@@ -16,7 +16,7 @@ To keep your mirror clean, the module acts smartly: It stays completely hidden d
 * **Automatic Localization:** Supports MagicMirror²'s built-in translation system (`en` and `de` included) automatically matching your mirror's language, with an optional per-module `language` override (`"auto"`, `"de"`, `"en"`) and optional per-label text overrides.
 * **Zero External Libraries & Zero CDN:** Built-in lightweight OSM slippy-tile basemap and modular `radarRenderer.js` — no OpenLayers, no external CDN, no `npm install` required.
 * **Multi-Instance Ready:** Supports multiple independent radar instances on the same mirror (e.g., home + workplace) with isolated state, timers, and DOM.
-* **Mirror-Ready Display:** Includes a subtle timeline progress bar with a `NOW` marker right at the top edge above the timestamp (can be turned off via `showTimeline: false`), VSync-synced `requestAnimationFrame` playback, configurable pause at the end of the loop, and opacity/tile fine-tuning for two-way mirrors.
+* **Mirror & Dashboard Display:** Supports both an inverted dark mirror map (`darkMode: true`, default) and a bright full-color OSM map for wall dashboards (`darkMode: false`), plus a subtle timeline progress bar with a `NOW` marker at the top edge above the timestamp (`showTimeline`), VSync-synced `requestAnimationFrame` playback, configurable pause at the end of the loop, and opacity/tile fine-tuning.
 * **Resource Friendly:** Automatically pauses animations and background updates when hidden or suspended (e.g., in page carousels), and cleans up map resources when not needed.
 
   
@@ -144,7 +144,7 @@ Configuration with all parameters and short explanation (see also table below)
 | `darkMode` | Boolean | `true` | `true` applies an inverted dark map style for two-way mirrors; `false` renders bright full-color OSM tiles ideal for wall dashboards. |
 | `mapOpacity` | Number\|null | `null` | Opacity (`0.0`–`1.0`) of the base map. Leave `null` for automatic defaults (`0.4` when `darkMode: true`, `1.0` when `darkMode: false`). |
 | `radarOpacity` | Number | `0.7` | Opacity (`0.0`–`1.0`) of the radar cloud layer for mirror contrast fine-tuning. |
-| `mapTileUrl` | String | `"https://tile.openstreetmap.de/{z}/{x}/{y}.png"` | Custom XYZ map tile URL template (`{z}`, `{x}`, `{y}`). |
+| `mapTileUrl` | String | `"https://tile.openstreetmap.de/{z}/{x}/{y}.png"` | Custom XYZ map tile URL template (`{z}`, `{x}`, `{y}`, optional `{s}` subdomain). |
 | `markerSymbol` | String | `"fa-home"` | FontAwesome icon name for the center location marker. |
 | `markerColor` | String | `"#ff0000"`| Color of the center location marker. |
 | `showLegend` | Boolean | `true` | Show the custom CSS color scale (renders as a compact docked bar below the map when `legendPosition` is `"bottom"`). |
