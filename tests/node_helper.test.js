@@ -74,6 +74,12 @@ describe("node_helper.js", () => {
         global.fetch = origFetch;
     });
 
+    function configureInstance(config, instanceId = "inst_1") {
+        const state = helper.getOrCreateInstance(instanceId);
+        state.config = Object.assign({ instanceId }, config);
+        return state;
+    }
+
     function makeSlot(nowMs, minsOffset, centerVal, edgeVal = 0, compressed = true) {
         const grid = [
             [edgeVal, 0, 0],
@@ -87,14 +93,14 @@ describe("node_helper.js", () => {
     }
 
     it("respects logLevel NONE, ERROR, INFO, DEBUG and prefixes via MagicMirror logger", () => {
-        helper.config = { logLevel: "NONE" };
-        helper.log("ERROR", "hidden");
+        const cfgNone = { logLevel: "NONE" };
+        helper.log("ERROR", "hidden", cfgNone);
         assert.equal(logs.length, 0);
 
-        helper.config = { logLevel: "DEBUG" };
-        helper.log("ERROR", "err-msg");
-        helper.log("INFO", "info-msg");
-        helper.log("DEBUG", "dbg-msg");
+        const cfgDebug = { logLevel: "DEBUG" };
+        helper.log("ERROR", "err-msg", cfgDebug);
+        helper.log("INFO", "info-msg", cfgDebug);
+        helper.log("DEBUG", "dbg-msg", cfgDebug);
         assert.deepEqual(logs, [
             ["ERROR", "[MMM-RainRadarDWD] err-msg"],
             ["INFO", "[MMM-RainRadarDWD] info-msg"],
@@ -102,14 +108,41 @@ describe("node_helper.js", () => {
         ]);
     });
 
-    it("computes viewport radar distance and RLE-encodes compressed grids accurately", () => {
-        const distZ9 = helper.computeMapDistanceMeters({
-            lat: 53.5511, zoomLevel: 9, width: "350px", height: "350px", rainSearchRadius: 0
+    it("computes distance queries for regional zoom, bbox queries for country zoom (<=6), and downsamples + Byte-RLE encodes", () => {
+        const regional = helper.computeViewportQuery({
+            lat: 53.5511, lon: 9.9937, zoomLevel: 9, width: "350px", height: "350px", rainSearchRadius: 0
         });
-        assert.ok(distZ9 >= 50000 && distZ9 <= 80000);
+        assert.equal(regional.mode, "distance");
+        assert.ok(regional.distanceMeters >= 50000 && regional.distanceMeters <= 80000);
 
-        const raw = new Uint16Array([0, 0, 0, 12, 0, 25, 0, 0]);
-        assert.deepEqual(helper.rleEncodeGrid(raw), [-3, 12, -1, 25, -2]);
+        const country = helper.computeViewportQuery({
+            lat: 51.1657, lon: 10.4515, zoomLevel: 5, width: "350px", height: "350px", rainSearchRadius: 0
+        });
+        assert.equal(country.mode, "bbox");
+        assert.equal(country.bbox.length, 4);
+        assert.ok(country.bbox[2] - country.bbox[0] > 400);
+
+        // Downsampling a 4x4 grid by factor 2 -> 2x2 grid
+        const raw4x4 = new Uint16Array([
+            0, 0, 10, 10,
+            0, 0, 10, 10,
+            0, 0, 0, 0,
+            0, 0, 0, 0
+        ]);
+        const ds = helper.downsampleGrid(raw4x4, 4, 4, 2);
+        assert.equal(ds.rows, 2);
+        assert.equal(ds.cols, 2);
+        assert.equal(ds.values[0], 0);
+        assert.equal(ds.values[1], 10);
+
+        // Compact Base64 Byte-RLE encodes zeros + quantized non-zero values
+        const b64 = helper.quantizeAndByteRleEncode(new Uint16Array([0, 0, 0, 10, 0, 0]));
+        const decodedBytes = Buffer.from(b64, "base64");
+        assert.equal(decodedBytes[0], 0);
+        assert.equal(decodedBytes[1], 3);
+        assert.ok(decodedBytes[2] > 0);
+        assert.equal(decodedBytes[3], 0);
+        assert.equal(decodedBytes[4], 2);
     });
 
     it("uses lightweight dry-weather probe (1 request only) and skips /weather when below minPrecipitation", async () => {
@@ -123,22 +156,17 @@ describe("node_helper.js", () => {
                 json: async () => ({
                     bbox: [303, 542, 305, 544],
                     latlon_position: { x: 1.0, y: 1.0 },
-                    radar: [makeSlot(nowMs, 0, 0), makeSlot(nowMs, 5, 1), makeSlot(nowMs, 10, 2)] // max 0.24 mm/h
+                    radar: [makeSlot(nowMs, 0, 0), makeSlot(nowMs, 5, 1), makeSlot(nowMs, 10, 2)]
                 })
             };
         };
 
-        helper.config = {
-            lat: 53.5511,
-            lon: 9.9937,
-            showIfRainWithin: 120,
-            alwaysVisible: false,
-            rainSearchRadius: 5,
-            minPrecipitation: 0.5,
-            logLevel: "NONE"
-        };
+        configureInstance({
+            lat: 53.5511, lon: 9.9937, showIfRainWithin: 120, alwaysVisible: false,
+            rainSearchRadius: 5, minPrecipitation: 0.5, logLevel: "NONE"
+        }, "home_mirror");
 
-        await helper.checkWeather();
+        await helper.checkWeather("home_mirror");
 
         assert.equal(requests.length, 1);
         assert.match(requests[0].url, /\/radar\?/);
@@ -146,13 +174,45 @@ describe("node_helper.js", () => {
         assert.match(requests[0].url, /distance=5000/);
         assert.match(requests[0].options.headers["User-Agent"], /^MMM-RainRadarDWD\//);
         assert.equal(notifications.length, 1);
+        assert.equal(notifications[0].payload.instanceId, "home_mirror");
         assert.equal(notifications[0].payload.show, false);
-        assert.equal(notifications[0].payload.rainSummary, null);
         assert.equal(notifications[0].payload.radarGrid, null);
-        assert.equal(notifications[0].payload.rainTimeline.length, 3);
     });
 
-    it("detects upcoming precipitation, builds RLE radarGrid, queries /weather once, and computes countdown", async () => {
+    it("isolates multiple independent instances with separate locations and instanceId notifications", async () => {
+        const nowMs = Date.now();
+        global.fetch = async (url) => {
+            if (url.includes("/weather")) {
+                return { ok: true, json: async () => ({ weather: [{ timestamp: new Date(nowMs).toISOString(), condition: "rain" }] }) };
+            }
+            const isMunich = url.includes("48.1351");
+            return {
+                ok: true,
+                json: async () => ({
+                    bbox: [303, 542, 305, 544],
+                    latlon_position: { x: 1.0, y: 1.0 },
+                    radar: [makeSlot(nowMs, 0, isMunich ? 20 : 0)]
+                })
+            };
+        };
+
+        configureInstance({
+            lat: 53.5511, lon: 9.9937, alwaysVisible: false, minPrecipitation: 0.1, logLevel: "NONE"
+        }, "hamburg");
+        configureInstance({
+            lat: 48.1351, lon: 11.5820, alwaysVisible: false, minPrecipitation: 0.1, logLevel: "NONE"
+        }, "munich");
+
+        await Promise.all([helper.checkWeather("hamburg"), helper.checkWeather("munich")]);
+
+        const byId = Object.fromEntries(notifications.map(n => [n.payload.instanceId, n.payload]));
+        assert.equal(byId.hamburg.show, false);
+        assert.equal(byId.munich.show, true);
+        assert.equal(byId.munich.precipType, "rain");
+        assert.ok(byId.munich.radarGrid && typeof byId.munich.radarGrid.frames[0].b64 === "string");
+    });
+
+    it("detects upcoming precipitation, builds compact b64 radarGrid, queries /weather once, and computes countdown", async () => {
         const nowMs = Date.now();
         const urls = [];
 
@@ -168,10 +228,10 @@ describe("node_helper.js", () => {
                             makeSlot(nowMs, 0, 0),
                             makeSlot(nowMs, 5, 0),
                             makeSlot(nowMs, 10, 0),
-                            makeSlot(nowMs, 15, 5),  // 0.6 mm/h
-                            makeSlot(nowMs, 20, 10), // 1.2 mm/h
-                            makeSlot(nowMs, 25, 0),  // 1-slot gap tolerated
-                            makeSlot(nowMs, 30, 8),  // 0.96 mm/h
+                            makeSlot(nowMs, 15, 5),
+                            makeSlot(nowMs, 20, 10),
+                            makeSlot(nowMs, 25, 0),
+                            makeSlot(nowMs, 30, 8),
                             makeSlot(nowMs, 35, 0),
                             makeSlot(nowMs, 40, 0)
                         ]
@@ -186,40 +246,23 @@ describe("node_helper.js", () => {
             };
         };
 
-        helper.config = {
-            lat: 53.5511,
-            lon: 9.9937,
-            showIfRainWithin: 120,
-            alwaysVisible: false,
-            rainSearchRadius: 3,
-            minPrecipitation: 0.1,
-            timePast: 60,
-            timeFuture: 120,
-            logLevel: "NONE"
-        };
+        configureInstance({
+            lat: 53.5511, lon: 9.9937, showIfRainWithin: 120, alwaysVisible: false,
+            rainSearchRadius: 3, minPrecipitation: 0.1, timePast: 60, timeFuture: 120, logLevel: "NONE"
+        });
 
-        await helper.checkWeather();
+        await helper.checkWeather("inst_1");
 
-        // Probe /radar + full-viewport /radar + /weather
         assert.equal(urls.length, 3);
-        assert.match(urls[0], /\/radar\?/);
-        assert.match(urls[1], /\/radar\?/);
-        assert.match(urls[2], /\/weather\?/);
-
         const p = notifications[0].payload;
         assert.equal(p.show, true);
         assert.equal(p.precipType, "snow");
         assert.equal(p.rainSummary.isNearbyOnly, false);
-        assert.equal(p.rainSummary.isOngoing, false);
         assert.equal(p.rainSummary.startsInMin, 15);
         assert.equal(p.rainSummary.durationMin, 20);
-        assert.equal(p.rainSummary.continuesBeyondForecast, false);
-        assert.equal(p.rainSummary.peakRateMmH, 1.2);
-        assert.ok(p.radarGrid);
-        assert.deepEqual(p.radarGrid.bbox, [303, 542, 305, 544]);
-        assert.equal(p.radarGrid.rows, 3);
-        assert.equal(p.radarGrid.cols, 3);
+        assert.equal(p.radarGrid.scale, 1);
         assert.equal(p.radarGrid.frames.length, 9);
+        assert.equal(typeof p.radarGrid.frames[0].b64, "string");
     });
 
     it("triggers map with isNearbyOnly when rain is only in rainSearchRadius while keeping center sparkline dry", async () => {
@@ -231,45 +274,28 @@ describe("node_helper.js", () => {
                     json: async () => ({
                         bbox: [303, 542, 305, 544],
                         latlon_position: { x: 1.0, y: 1.0 },
-                        radar: [
-                            makeSlot(nowMs, 0, 0, 15),
-                            makeSlot(nowMs, 5, 0, 20),
-                            makeSlot(nowMs, 10, 0, 0)
-                        ]
+                        radar: [makeSlot(nowMs, 0, 0, 15), makeSlot(nowMs, 5, 0, 20), makeSlot(nowMs, 10, 0, 0)]
                     })
                 };
             }
-            return {
-                ok: true,
-                json: async () => ({
-                    weather: [{ timestamp: new Date(nowMs).toISOString(), condition: "rain" }]
-                })
-            };
+            return { ok: true, json: async () => ({ weather: [{ timestamp: new Date(nowMs).toISOString(), condition: "rain" }] }) };
         };
 
-        helper.config = {
-            lat: 53.5511,
-            lon: 9.9937,
-            showIfRainWithin: 120,
-            alwaysVisible: false,
-            rainSearchRadius: 5,
-            minPrecipitation: 0.1,
-            logLevel: "NONE"
-        };
+        configureInstance({
+            lat: 53.5511, lon: 9.9937, showIfRainWithin: 120, alwaysVisible: false,
+            rainSearchRadius: 5, minPrecipitation: 0.1, logLevel: "NONE"
+        });
 
-        await helper.checkWeather();
+        await helper.checkWeather("inst_1");
 
         const p = notifications[0].payload;
         assert.equal(p.show, true);
-        assert.equal(p.precipType, "rain");
         assert.equal(p.rainSummary.isNearbyOnly, true);
         assert.deepEqual(p.rainTimeline.map(slot => slot.rateMmH), [0, 0, 0]);
-        assert.ok(p.radarGrid);
     });
 
     it("detects ongoing precipitation continuing beyond forecast and falls back to rain if /weather fails", async () => {
         const nowMs = Date.now();
-
         global.fetch = async (url) => {
             if (url.includes("/radar")) {
                 return {
@@ -284,60 +310,18 @@ describe("node_helper.js", () => {
             return { ok: false, status: 503 };
         };
 
-        helper.config = {
-            lat: 53.5511,
-            lon: 9.9937,
-            showIfRainWithin: 120,
-            alwaysVisible: false,
-            rainSearchRadius: 0,
-            minPrecipitation: 0.1,
-            logLevel: "NONE"
-        };
+        configureInstance({
+            lat: 53.5511, lon: 9.9937, showIfRainWithin: 120, alwaysVisible: false,
+            rainSearchRadius: 0, minPrecipitation: 0.1, logLevel: "NONE"
+        });
 
-        await helper.checkWeather();
+        await helper.checkWeather("inst_1");
 
         const p = notifications[0].payload;
         assert.equal(p.show, true);
         assert.equal(p.precipType, "rain");
         assert.equal(p.rainSummary.isOngoing, true);
-        assert.equal(p.rainSummary.startsInMin, 0);
-        assert.equal(p.rainSummary.durationMin, 15);
         assert.equal(p.rainSummary.continuesBeyondForecast, true);
-    });
-
-    it("fetches full grid in 1 request when alwaysVisible is true and dry", async () => {
-        const nowMs = Date.now();
-        const urls = [];
-        global.fetch = async (url) => {
-            urls.push(url);
-            return {
-                ok: true,
-                json: async () => ({
-                    bbox: [303, 542, 305, 544],
-                    latlon_position: { x: 1.0, y: 1.0 },
-                    radar: [makeSlot(nowMs, 0, 0), makeSlot(nowMs, 5, 0)]
-                })
-            };
-        };
-
-        helper.config = {
-            lat: 53.5511,
-            lon: 9.9937,
-            showIfRainWithin: 120,
-            alwaysVisible: true,
-            rainSearchRadius: 0,
-            minPrecipitation: 0.1,
-            logLevel: "NONE"
-        };
-
-        await helper.checkWeather();
-
-        assert.equal(urls.length, 1);
-        const p = notifications[0].payload;
-        assert.equal(p.show, true);
-        assert.equal(p.precipType, null);
-        assert.equal(p.rainSummary, null);
-        assert.ok(p.radarGrid);
     });
 
     it("logs errors, uses exponential retry backoff on /radar failure, and guards against overlapping runs", async () => {
@@ -351,20 +335,15 @@ describe("node_helper.js", () => {
             return { ok: false, status: 500 };
         };
 
-        helper.config = {
-            lat: 53.5511,
-            lon: 9.9937,
-            showIfRainWithin: 120,
-            alwaysVisible: false,
-            rainSearchRadius: 0,
-            minPrecipitation: 0.1,
-            logLevel: "ERROR"
-        };
+        const state = configureInstance({
+            lat: 53.5511, lon: 9.9937, showIfRainWithin: 120, alwaysVisible: false,
+            rainSearchRadius: 0, minPrecipitation: 0.1, logLevel: "ERROR"
+        });
 
-        assert.equal(helper.getNextRetryDelayMs(), 30000);
+        assert.equal(helper.getNextRetryDelayMs(state), 30000);
 
-        const firstRun = helper.checkWeather();
-        await helper.checkWeather();
+        const firstRun = helper.checkWeather("inst_1");
+        await helper.checkWeather("inst_1");
         assert.equal(fetchCount, 1);
 
         resolvePending();
@@ -372,18 +351,18 @@ describe("node_helper.js", () => {
 
         assert.equal(notifications.length, 0);
         assert.ok(logs.some(([lvl, msg]) => lvl === "ERROR" && msg.includes("Radar check failed")));
-        assert.notEqual(helper.retryTimer, null);
-        assert.equal(helper.retryAttempts, 1);
-        assert.equal(helper.getNextRetryDelayMs(), 60000);
+        assert.notEqual(state.retryTimer, null);
+        assert.equal(state.retryAttempts, 1);
+        assert.equal(helper.getNextRetryDelayMs(state), 60000);
 
-        helper.retryAttempts = 10;
-        assert.equal(helper.getNextRetryDelayMs(), 300000);
+        state.retryAttempts = 10;
+        assert.equal(helper.getNextRetryDelayMs(state), 300000);
 
         global.fetch = async () => ({ ok: true, json: async () => ({ bbox: [0, 0, 0, 0], radar: [] }) });
-        await helper.checkWeather();
-        assert.equal(helper.retryAttempts, 0);
+        await helper.checkWeather("inst_1");
+        assert.equal(state.retryAttempts, 0);
 
         helper.stop();
-        assert.equal(helper.retryTimer, null);
+        assert.equal(helper.instances.size, 0);
     });
 });

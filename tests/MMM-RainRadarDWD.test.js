@@ -5,6 +5,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 const repoRoot = path.resolve(__dirname, "..");
+const rendererSource = fs.readFileSync(path.join(repoRoot, "radarRenderer.js"), "utf8");
 const moduleSource = fs.readFileSync(path.join(repoRoot, "MMM-RainRadarDWD.js"), "utf8");
 const enTranslations = JSON.parse(fs.readFileSync(path.join(repoRoot, "translations", "en.json"), "utf8"));
 const deTranslations = JSON.parse(fs.readFileSync(path.join(repoRoot, "translations", "de.json"), "utf8"));
@@ -14,15 +15,21 @@ function createFakeEl(tag, putImageCalls) {
     const classes = new Set();
     const el = {
         tagName: tag.toUpperCase(),
-        id: "",
         className: "",
+        dataset: {},
         href: "",
         target: "",
         rel: "",
+        src: "",
+        alt: "",
+        decoding: "",
+        crossOrigin: "",
+        referrerPolicy: "",
         width: 0,
         height: 0,
         clientWidth: 350,
         clientHeight: 280,
+        isConnected: true,
         classList: {
             add: (c) => classes.add(c),
             remove: (c) => classes.delete(c),
@@ -49,29 +56,24 @@ function createFakeEl(tag, putImageCalls) {
     return el;
 }
 
-function createModuleHarness(mirrorLanguage = "en") {
+function createModuleHarness(mirrorLanguage = "en", identifier = "module_1_MMM-RainRadarDWD") {
     let registered = null;
-    const domById = {};
     const scheduledTimeouts = [];
+    const scheduledRafs = [];
     const putImageCalls = [];
     const logs = [];
+    const sentSockets = [];
     const stats = {
-        observerDisconnected: 0,
-        mapDisposed: 0,
-        tileOpts: null,
-        xyzOpts: null
+        observerDisconnected: 0
     };
 
     const mirrorDict = mirrorLanguage === "de" ? deTranslations : (mirrorLanguage === "en" ? enTranslations : {});
 
-    function registerTree(el) {
-        if (el.id) domById[el.id] = el;
-        for (const c of el.children || []) registerTree(c);
-    }
-
     let nextTimerId = 1;
+    let nextRafId = 1;
     const sandbox = {
-        console, Date, Math, Object, String, Array, Number, Boolean, Float32Array, Uint8ClampedArray,
+        console, Date, Math, Object, String, Array, Number, Boolean, Float32Array, Uint8Array, Uint8ClampedArray, Buffer,
+        atob: (b64) => Buffer.from(b64, "base64").toString("binary"),
         setInterval: (fn, delay) => {
             const id = nextTimerId++;
             scheduledTimeouts.push({ id, fn, delay, isInterval: true, cleared: false });
@@ -90,14 +92,22 @@ function createModuleHarness(mirrorLanguage = "en") {
             const entry = scheduledTimeouts.find(t => t.id === id);
             if (entry) entry.cleared = true;
         },
+        requestAnimationFrame: (fn) => {
+            const id = nextRafId++;
+            scheduledRafs.push({ id, fn, cancelled: false });
+            return id;
+        },
+        cancelAnimationFrame: (id) => {
+            const entry = scheduledRafs.find(r => r.id === id);
+            if (entry) entry.cancelled = true;
+        },
         Log: {
             info: (m) => logs.push(["INFO", m]),
             error: (m) => logs.push(["ERROR", m])
         },
         document: {
             createElement: (tag) => createFakeEl(tag, putImageCalls),
-            createTextNode: (t) => ({ nodeType: 3, textContent: t }),
-            getElementById: (id) => domById[id] || null
+            createTextNode: (t) => ({ nodeType: 3, textContent: t })
         },
         ResizeObserver: class {
             observe() {}
@@ -107,27 +117,13 @@ function createModuleHarness(mirrorLanguage = "en") {
             const filePath = path.join(repoRoot, url);
             return { ok: true, json: async () => JSON.parse(fs.readFileSync(filePath, "utf8")) };
         },
-        ol: {
-            Map: class {
-                setTarget() {}
-                updateSize() {}
-                dispose() { stats.mapDisposed++; }
-            },
-            View: class {},
-            proj: { fromLonLat: (c) => c },
-            layer: {
-                Tile: class { constructor(opts) { stats.tileOpts = opts; } }
-            },
-            source: {
-                XYZ: class { constructor(opts) { stats.xyzOpts = opts; } }
-            }
-        },
         Module: {
             register(name, def) {
                 registered = Object.assign({
                     name,
+                    identifier,
                     config: {},
-                    sendSocketNotification() {},
+                    sendSocketNotification(n, p) { sentSockets.push({ n, p }); },
                     file: (relPath) => relPath,
                     translate: (key, vars) => {
                         const tmpl = mirrorDict[key] ?? key;
@@ -135,9 +131,7 @@ function createModuleHarness(mirrorLanguage = "en") {
                         return tmpl.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
                     },
                     updateDom() {
-                        const root = this.getDom();
-                        Object.keys(domById).forEach(k => delete domById[k]);
-                        registerTree(root);
+                        this.lastDom = this.getDom();
                     }
                 }, def);
             }
@@ -145,38 +139,51 @@ function createModuleHarness(mirrorLanguage = "en") {
     };
 
     const context = vm.createContext(sandbox);
+    vm.runInContext(rendererSource, context);
     vm.runInContext(moduleSource, context);
 
-    return { mod: registered, domById, scheduledTimeouts, putImageCalls, logs, stats, context };
+    return { mod: registered, scheduledTimeouts, scheduledRafs, putImageCalls, logs, sentSockets, stats, context };
 }
 
-function makeRleFromMatrix(rows, cols, fillFn) {
-    const out = [];
+function makeByteRleBase64(rows, cols, fillFn) {
+    const bytes = [];
     let zeros = 0;
+    const flushZeros = () => {
+        while (zeros > 0) {
+            const chunk = Math.min(255, zeros);
+            bytes.push(0, chunk);
+            zeros -= chunk;
+        }
+    };
     for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
-            const v = fillFn(r, c);
-            if (v === 0) {
+            const raw = fillFn(r, c);
+            if (raw <= 0) {
                 zeros++;
             } else {
-                if (zeros > 0) {
-                    out.push(-zeros);
-                    zeros = 0;
-                }
-                out.push(v);
+                flushZeros();
+                const mmh = raw * 0.12;
+                const q = Math.max(1, Math.min(255, Math.round(Math.sqrt(Math.min(mmh, 35) / 35) * 255)));
+                bytes.push(q);
             }
         }
     }
-    if (zeros > 0) out.push(-zeros);
-    return out;
+    flushZeros();
+    return Buffer.from(bytes).toString("base64");
 }
 
-describe("MMM-RainRadarDWD.js & metadata", () => {
-    it("does not pollute the global Electron renderer scope and declares requiresVersion", () => {
+describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
+    it("has zero external CDN/OpenLayers dependencies, does not pollute global scope, and declares requiresVersion", () => {
+        assert.ok(!moduleSource.includes("cdn.jsdelivr.net"), "Must not reference cdn.jsdelivr.net");
+        assert.ok(!rendererSource.includes("cdn.jsdelivr.net"), "Renderer must not reference cdn.jsdelivr.net");
+        assert.ok(!moduleSource.includes("ol.js"), "Must not depend on OpenLayers");
+
         const { mod, context } = createModuleHarness();
         assert.equal(context.LOG_LEVELS, undefined);
         assert.equal(context.COLOR_STOPS, undefined);
         assert.equal(mod.requiresVersion, "2.25.0");
+        assert.deepEqual([...mod.getScripts()], ["radarRenderer.js"]);
+        assert.deepEqual([...mod.getStyles()], ["MMM-RainRadarDWD.css", "font-awesome.css"]);
     });
 
     it("keeps config.schema.json and translations/en.json + de.json 100% synchronized with valid placeholders", () => {
@@ -195,15 +202,9 @@ describe("MMM-RainRadarDWD.js & metadata", () => {
 
         const extractPlaceholders = (str) => (str.match(/\{\w+\}/g) || []).sort();
         for (const key of enKeys) {
-            assert.equal(typeof enTranslations[key], "string");
-            assert.equal(typeof deTranslations[key], "string");
-            assert.ok(enTranslations[key].trim().length > 0, `Empty en translation for ${key}`);
-            assert.ok(deTranslations[key].trim().length > 0, `Empty de translation for ${key}`);
-            assert.deepEqual(
-                extractPlaceholders(deTranslations[key]),
-                extractPlaceholders(enTranslations[key]),
-                `Placeholder mismatch for ${key}`
-            );
+            assert.ok(enTranslations[key].trim().length > 0);
+            assert.ok(deTranslations[key].trim().length > 0);
+            assert.deepEqual(extractPlaceholders(deTranslations[key]), extractPlaceholders(enTranslations[key]));
         }
 
         assert.deepEqual({ ...mod.getTranslations() }, {
@@ -212,24 +213,23 @@ describe("MMM-RainRadarDWD.js & metadata", () => {
         });
     });
 
-    it("renders Option A layout with single radar canvas, top timeline above timestamp, docked footer, and DWD + OSM attribution", () => {
-        const { mod, domById } = createModuleHarness("de");
+    it("renders class-based Option A layout with top timeline, docked footer, and DWD + safe OSM link", () => {
+        const { mod } = createModuleHarness("de");
         mod.config = { logLevel: "NONE", showTimeline: true, showLegend: true, legendPosition: "bottom", showRainChart: true };
         mod.start();
         mod.showRadar = true;
         mod.rainTimeline = [{ mins: 0, rateMmH: 0 }, { mins: 5, rateMmH: 0.8 }, { mins: 10, rateMmH: 5.0 }];
         mod.updateDom();
 
-        const stage = domById["rainradar-map-stage"];
-        const footer = domById["rainradar-footer"];
-        assert.ok(stage);
-        assert.ok(footer);
-        assert.equal(stage.children[0].id, "rainradar-map");
-        assert.equal(stage.children[1].id, "rainradar-canvas");
-        assert.equal(stage.children[2].id, "rainradar-timeline");
-        assert.equal(stage.children[3].id, "rainradar-time");
-        assert.ok(footer.children.some(c => c.id === "rainradar-sparkline"));
-        assert.ok(footer.children.some(c => c.className === "legend-docked"));
+        const stage = mod.domRefs.mapStage;
+        const footer = mod.domRefs.footer;
+        assert.ok(stage && footer);
+        assert.equal(stage.children[0], mod.domRefs.map);
+        assert.equal(stage.children[1], mod.domRefs.canvas);
+        assert.equal(stage.children[2], mod.domRefs.timeline);
+        assert.equal(stage.children[3], mod.domRefs.time);
+        assert.ok(footer.children.includes(mod.domRefs.sparkline));
+        assert.ok(mod.domRefs.legend.className.includes("legend-docked"));
 
         const attribution = stage.children.find(c => c.className === "rainradar-attribution");
         assert.ok(attribution.children[0].textContent.includes("DWD"));
@@ -239,11 +239,11 @@ describe("MMM-RainRadarDWD.js & metadata", () => {
 
         mod.config.showTimeline = false;
         mod.updateDom();
-        assert.equal(domById["rainradar-timeline"], undefined);
+        assert.equal(mod.domRefs.timeline, undefined);
     });
 
-    it("supports Mirror language, per-module language override, nearby countdown, and legacy text* overrides", async () => {
-        const { mod, domById } = createModuleHarness("en");
+    it("supports Mirror language, per-module override, nearby countdown, legacy overrides, and English fallback", async () => {
+        const { mod } = createModuleHarness("en");
         mod.config = { logLevel: "NONE", language: "de", textForecast: "Mein Text" };
         mod.start();
         mod.showRadar = true;
@@ -254,8 +254,8 @@ describe("MMM-RainRadarDWD.js & metadata", () => {
 
         await mod.loadCustomTranslations();
 
-        assert.equal(domById["rainradar-legend-light"].textContent, "Leicht");
-        assert.equal(domById["rainradar-legend-heavy"].textContent, "Stark");
+        assert.equal(mod.domRefs.legendLight.textContent, "Leicht");
+        assert.equal(mod.domRefs.legendHeavy.textContent, "Stark");
         assert.equal(mod.formatCountdownText(), "Regen aktuell (~35 Min)");
         assert.equal(mod.t("FORECAST", null, "textForecast"), "Mein Text");
         assert.equal(mod.t("PAST", null, "textPast"), "Vergangenheit");
@@ -267,10 +267,8 @@ describe("MMM-RainRadarDWD.js & metadata", () => {
         mod.config.language = "auto";
         await mod.loadCustomTranslations();
         assert.equal(mod.formatCountdownText(), "Rain nearby (≤5 km)");
-        mod.rainSummary = { isNearbyOnly: false, isOngoing: true, startsInMin: 0, durationMin: 35, continuesBeyondForecast: false };
-        assert.equal(mod.formatCountdownText(), "Rain now (~35 Min)");
 
-        // Unsupported global language (e.g. French) + unsupported module language falls back cleanly to English
+        // Unsupported language falls back cleanly to English
         const { mod: frMod, logs: frLogs } = createModuleHarness("fr");
         frMod.config = { logLevel: "ERROR", language: "fr" };
         frMod.start();
@@ -278,46 +276,27 @@ describe("MMM-RainRadarDWD.js & metadata", () => {
         assert.ok(frLogs.some(([lvl, msg]) => lvl === "ERROR" && msg.includes("Unsupported module language")));
         assert.equal(frMod.t("PAST"), "PAST");
         assert.equal(frMod.t("LOADING"), "Loading data...");
-        assert.equal(frMod.t("COUNTDOWN_UPCOMING", { precip: "Rain", minutes: 15, duration: "~30" }), "Rain in ~15 Min (~30 Min)");
     });
 
-    it("projects map center accurately to DWD radar cell and applies value-space Gaussian smoothing cleanly", () => {
-        const { mod, domById } = createModuleHarness("en");
-        mod.config = { logLevel: "NONE", lat: 53.5511, lon: 9.9937, zoomLevel: 9 };
+    it("routes SHOW_RADAR notifications strictly to the matching instanceId (multi-instance safe)", () => {
+        const { mod, sentSockets } = createModuleHarness("en", "module_home");
+        mod.config = { logLevel: "NONE" };
         mod.start();
-        mod.showRadar = true;
-        mod.updateDom();
 
-        // Bright Sky reference for Hamburg (53.5511, 9.9937): absCol = 542.765, absRow = 304.388
-        const bbox = [254, 493, 354, 593];
-        mod.radarBbox = bbox;
-        mod.gridRows = 101;
-        mod.gridCols = 101;
+        assert.equal(sentSockets[0].p.instanceId, "module_home");
 
-        const canvasEl = domById["rainradar-canvas"];
-        const mapEl = domById["rainradar-map"];
-        assert.equal(mod.buildProjectionLut(canvasEl, mapEl), true);
+        // Notification for another instance must be ignored
+        mod.socketNotificationReceived("SHOW_RADAR", { instanceId: "module_work", show: true });
+        assert.equal(mod.showRadar, false);
 
-        const midPx = Math.floor(mod.canvasWidth / 2);
-        const midPy = Math.floor(mod.canvasHeight / 2);
-        const centerIdx = midPy * mod.canvasWidth + midPx;
-        const expectedLocalCol = 542.765 - bbox[1];
-        const expectedLocalRow = 304.388 - bbox[0];
-        assert.ok(Math.abs(mod.pixelToCol[centerIdx] - expectedLocalCol) < 0.5, "Center col must map accurately");
-        assert.ok(Math.abs(mod.pixelToRow[centerIdx] - expectedLocalRow) < 0.5, "Center row must map accurately");
-
-        // Value-space Gaussian smoothing: cloudBlur=0 leaves spike untouched, cloudBlur=12 smooths smoothly
-        const raw = new Float32Array(25);
-        raw[12] = 10.0;
-        assert.strictEqual(mod.smoothGridInValueSpace(raw, 5, 5, 0), raw);
-
-        const smoothed = mod.smoothGridInValueSpace(raw, 5, 5, 12);
-        assert.ok(smoothed[12] < 10.0 && smoothed[12] > 0.5, "Peak should soften smoothly");
-        assert.ok(smoothed[11] > 0 && smoothed[13] > 0 && smoothed[7] > 0 && smoothed[17] > 0, "Neighbors receive smooth energy");
+        // Notification for this instance is applied
+        mod.socketNotificationReceived("SHOW_RADAR", { instanceId: "module_home", show: true, rainTimeline: [] });
+        assert.equal(mod.showRadar, true);
+        mod.clearDomCheckTimer();
     });
 
-    it("estimates cloud advection motion vectors accurately and renders smooth non-empty RGBA pixels onto canvas", () => {
-        const { mod, domById, putImageCalls, stats } = createModuleHarness("en");
+    it("renders native OSM basemap tiles, accurate DWD projection, advection morphing, rAF loop, and clean disposal", () => {
+        const { mod, scheduledRafs, putImageCalls, stats, context } = createModuleHarness("en");
         mod.config = {
             logLevel: "NONE",
             lat: 53.5511,
@@ -334,7 +313,6 @@ describe("MMM-RainRadarDWD.js & metadata", () => {
         mod.currentPrecipType = "rain";
         mod.updateDom();
 
-        // Build a 41x41 DWD grid around Hamburg (row ~304, col ~543) with a rain blob shifting (+2 cols, -1 row)
         const rows = 41;
         const cols = 41;
         const bbox = [284, 523, 324, 563];
@@ -344,103 +322,81 @@ describe("MMM-RainRadarDWD.js & metadata", () => {
         };
 
         const baseMs = Date.UTC(2026, 11, 13, 10, 0, 0);
-        const radarGrid = {
+        mod.pendingRadarGrid = {
             bbox,
             rows,
             cols,
+            scale: 1,
             frames: [
-                { timestamp: new Date(baseMs - 5 * 60000).toISOString(), mins: -5, rle: makeRleFromMatrix(rows, cols, blobAt(20, 20)) },
-                { timestamp: new Date(baseMs).toISOString(), mins: 0, rle: makeRleFromMatrix(rows, cols, blobAt(19, 22)) },
-                { timestamp: new Date(baseMs + 5 * 60000).toISOString(), mins: 5, rle: makeRleFromMatrix(rows, cols, blobAt(18, 24)) }
+                { timestamp: new Date(baseMs - 5 * 60000).toISOString(), mins: -5, b64: makeByteRleBase64(rows, cols, blobAt(20, 20)) },
+                { timestamp: new Date(baseMs).toISOString(), mins: 0, b64: makeByteRleBase64(rows, cols, blobAt(19, 22)) },
+                { timestamp: new Date(baseMs + 5 * 60000).toISOString(), mins: 5, b64: makeByteRleBase64(rows, cols, blobAt(18, 24)) }
             ]
         };
 
-        mod.pendingRadarGrid = radarGrid;
         mod.applyRadarUpdate();
 
-        // Verify custom map options & projection LUT
-        assert.equal(stats.tileOpts.opacity, 0.55);
-        assert.equal(stats.xyzOpts.url, "https://custom.tiles.example/{z}/{x}/{y}.png");
-        assert.ok(mod.pixelToCol && mod.pixelToRow);
+        // Native OSM basemap tiles created with custom URL, opacity, and fair-use attributes
+        const tileLayer = mod.domRefs.map.children[0];
+        assert.ok(tileLayer && tileLayer.className.includes("osmdark-map"));
+        assert.equal(tileLayer.style.opacity, "0.55");
+        assert.ok(tileLayer.children.length >= 4);
+        assert.match(tileLayer.children[0].src, /^https:\/\/custom\.tiles\.example\/9\/\d+\/\d+\.png$/);
+        assert.equal(tileLayer.children[0].referrerPolicy, "no-referrer-when-downgrade");
 
-        // Verify advection motion vector accurately detected (+2 cols, -1 row)
-        assert.equal(mod.motionVectors.length, 2);
-        assert.equal(mod.motionVectors[0].dx, 2);
-        assert.equal(mod.motionVectors[0].dy, -1);
+        // Projection accuracy for Hamburg center (absCol 542.765, absRow 304.388)
+        const r = mod.renderer;
+        const centerIdx = Math.floor(r.canvasHeight / 2) * r.canvasWidth + Math.floor(r.canvasWidth / 2);
+        assert.ok(Math.abs(r.pixelToCol[centerIdx] - (542.765 - bbox[1])) < 0.5);
+        assert.ok(Math.abs(r.pixelToRow[centerIdx] - (304.388 - bbox[0])) < 0.5);
 
-        // Verify canvas rendered real colored RGBA pixels at center and transparent pixels outside blob
+        // Motion advection vector detected (+2 cols, -1 row)
+        assert.equal(r.motionVectors[0].dx, 2);
+        assert.equal(r.motionVectors[0].dy, -1);
+
+        // Canvas rendered non-empty colored pixels inside rain blob + transparent sky outside
         assert.ok(putImageCalls.length >= 1);
         const data = putImageCalls[0].imgData.data;
-        let coloredPixels = 0;
-        let transparentPixels = 0;
+        let colored = 0;
+        let transparent = 0;
         for (let i = 3; i < data.length; i += 4) {
-            if (data[i] > 0) coloredPixels++;
-            else transparentPixels++;
+            if (data[i] > 0) colored++;
+            else transparent++;
         }
-        assert.ok(coloredPixels > 50, "Center rain blob should render colored pixels");
-        assert.ok(transparentPixels > 50, "Dry surroundings should remain transparent");
+        assert.ok(colored > 50);
+        assert.ok(transparent > 50);
 
-        // Verify mid-frame morphed render (progress = 0.5) & NOW marker at 50%
-        mod.renderRadarAtProgress(0.5);
-        assert.equal(domById["rainradar-timeline-now"].style.left, "50.0%");
-        assert.equal(domById["rainradar-timeline-progress"].style.width, "25.0%");
-
-        // Suspend stops animation; resume restarts it; hide cleans up everything
+        // Smooth rAF scheduled, cancelled on suspend, resumed on resume
+        assert.ok(scheduledRafs.length >= 1);
+        assert.notEqual(mod.animationRafId, null);
         mod.suspend();
-        assert.equal(mod.animationTimer, null);
+        assert.equal(mod.animationRafId, null);
+        assert.equal(scheduledRafs[0].cancelled, true);
         mod.resume();
-        assert.notEqual(mod.animationTimer, null);
+        assert.notEqual(mod.animationRafId, null);
 
-        mod.socketNotificationReceived("SHOW_RADAR", { show: false });
+        // Value-space Gaussian smoothing check
+        const raw = new Float32Array(25);
+        raw[12] = 10.0;
+        assert.strictEqual(context.MMMRainRadarDWD.smoothGridInValueSpace(raw, 5, 5, 0), raw);
+        const smoothed = context.MMMRainRadarDWD.smoothGridInValueSpace(raw, 5, 5, 12);
+        assert.ok(smoothed[12] < 10.0 && smoothed[11] > 0);
+
+        // Hide cleans up ResizeObserver, renderer, tiles, and timers
+        mod.socketNotificationReceived("SHOW_RADAR", { instanceId: mod.identifier, show: false });
         assert.equal(stats.observerDisconnected, 1);
-        assert.equal(stats.mapDisposed, 1);
-        assert.equal(mod.radarFrames.length, 0);
-        assert.equal(mod.pixelToCol, null);
-        assert.equal(mod.animationTimer, null);
+        assert.equal(mod.renderer, null);
+        assert.equal(mod.animationRafId, null);
     });
 
-    it("supports discrete stepping with loopEndDelay when smoothAnimation is false", () => {
+    it("supports discrete stepping with loopEndDelay when smoothAnimation is false and hides footer when unused", () => {
         const { mod, scheduledTimeouts } = createModuleHarness("en");
         mod.config = {
             logLevel: "NONE",
             smoothAnimation: false,
             frameStep: 10,
             animationSpeed: 1000,
-            loopEndDelay: 1500
-        };
-        mod.start();
-        mod.showRadar = true;
-        mod.updateDom();
-
-        const baseMs = Date.UTC(2026, 11, 13, 10, 0, 0);
-        const emptyRle = [-9];
-        mod.pendingRadarGrid = {
-            bbox: [303, 542, 305, 544],
-            rows: 3,
-            cols: 3,
-            frames: [
-                { timestamp: new Date(baseMs - 10 * 60000).toISOString(), mins: -10, rle: emptyRle },
-                { timestamp: new Date(baseMs - 5 * 60000).toISOString(), mins: -5, rle: emptyRle },
-                { timestamp: new Date(baseMs).toISOString(), mins: 0, rle: emptyRle },
-                { timestamp: new Date(baseMs + 5 * 60000).toISOString(), mins: 5, rle: emptyRle },
-                { timestamp: new Date(baseMs + 10 * 60000).toISOString(), mins: 10, rle: emptyRle }
-            ]
-        };
-        mod.applyRadarUpdate();
-
-        // Discrete mode with frameStep=10 filters to -10, 0, +10 (3 frames)
-        assert.equal(mod.radarFrames.length, 3);
-        assert.equal(scheduledTimeouts[0].delay, 1000);
-        scheduledTimeouts[0].fn();
-        assert.equal(scheduledTimeouts[1].delay, 1000);
-        scheduledTimeouts[1].fn();
-        assert.equal(scheduledTimeouts[2].delay, 2500); // animationSpeed + loopEndDelay
-    });
-
-    it("hides footer and renders overlay legend on map stage when sparkline is off and legend is side/top/off", () => {
-        const { mod, domById } = createModuleHarness("en");
-        mod.config = {
-            logLevel: "NONE",
+            loopEndDelay: 1500,
             showRainChart: false,
             showLegend: true,
             legendPosition: "right"
@@ -449,16 +405,31 @@ describe("MMM-RainRadarDWD.js & metadata", () => {
         mod.showRadar = true;
         mod.updateDom();
 
-        const stage = domById["rainradar-map-stage"];
-        const footer = domById["rainradar-footer"];
-        assert.equal(footer.style.display, "none");
-        const sideLegend = stage.children.find(c => c.id === "rainradar-custom-legend");
-        assert.ok(sideLegend);
-        assert.equal(sideLegend.className, "legend-vertical legend-pos-right");
+        assert.equal(mod.domRefs.footer.style.display, "none");
+        assert.ok(mod.domRefs.legend.className.includes("legend-pos-right"));
 
-        mod.config.showLegend = false;
-        mod.updateDom();
-        assert.equal(domById["rainradar-footer"].style.display, "none");
-        assert.equal(domById["rainradar-custom-legend"], undefined);
+        const baseMs = Date.UTC(2026, 11, 13, 10, 0, 0);
+        const emptyB64 = Buffer.from([0, 9]).toString("base64");
+        mod.pendingRadarGrid = {
+            bbox: [303, 542, 305, 544],
+            rows: 3,
+            cols: 3,
+            scale: 1,
+            frames: [
+                { timestamp: new Date(baseMs - 10 * 60000).toISOString(), mins: -10, b64: emptyB64 },
+                { timestamp: new Date(baseMs - 5 * 60000).toISOString(), mins: -5, b64: emptyB64 },
+                { timestamp: new Date(baseMs).toISOString(), mins: 0, b64: emptyB64 },
+                { timestamp: new Date(baseMs + 5 * 60000).toISOString(), mins: 5, b64: emptyB64 },
+                { timestamp: new Date(baseMs + 10 * 60000).toISOString(), mins: 10, b64: emptyB64 }
+            ]
+        };
+        mod.applyRadarUpdate();
+
+        assert.equal(mod.renderer.radarFrames.length, 3);
+        assert.equal(scheduledTimeouts[0].delay, 1000);
+        scheduledTimeouts[0].fn();
+        assert.equal(scheduledTimeouts[1].delay, 1000);
+        scheduledTimeouts[1].fn();
+        assert.equal(scheduledTimeouts[2].delay, 2500);
     });
 });

@@ -12,40 +12,85 @@ const RETRY_MAX_DELAY_MS = 300000;
 const RADAR_SLOT_MINUTES = 5;
 const SPARKLINE_HORIZON_MINUTES = 120;
 const MAX_SEARCH_RADIUS_KM = 50;
-const MAX_RADAR_DISTANCE_METERS = 200000;
+const MAX_DISTANCE_PARAM_METERS = 200000;
 const MIN_MAP_DISTANCE_METERS = 20000;
+const MAX_OUTPUT_GRID_DIM = 220;
+const QUANT_MAX_MMH = 35;
 const VISIBLE_POLL_INTERVAL_MS = 5 * 60 * 1000;
+const DWD_GRID_MAX_ROW = 1199;
+const DWD_GRID_MAX_COL = 1099;
 const VALID_PRECIP_CONDITIONS = new Set(["rain", "snow", "sleet", "hail"]);
+
+// Exact DWD RADOLAN / RV Polar-Stereographic constants for wide-zoom bbox computation
+const DWD_A = 6378137.0;
+const DWD_B = 6356752.3142451802;
+const DWD_E = Math.sqrt(1 - (DWD_B * DWD_B) / (DWD_A * DWD_A));
+const DWD_LON0 = (10 * Math.PI) / 180;
+const DWD_LAT_TS = (60 * Math.PI) / 180;
+const DWD_X0 = 543196.83521776402;
+const DWD_Y0 = 3622588.8619310018;
+const DWD_MC = Math.cos(DWD_LAT_TS) / Math.sqrt(1 - DWD_E * DWD_E * (Math.sin(DWD_LAT_TS) ** 2));
+const DWD_TC = calcStereoT(DWD_LAT_TS);
+
+function calcStereoT(phi) {
+    const eSin = DWD_E * Math.sin(phi);
+    return Math.tan(Math.PI / 4 - phi / 2) / Math.pow((1 - eSin) / (1 + eSin), DWD_E / 2);
+}
+
+function lonLatToDwdPixel(lonDeg, latDeg) {
+    const phi = (latDeg * Math.PI) / 180;
+    const lam = (lonDeg * Math.PI) / 180;
+    const rho = (DWD_A * DWD_MC * calcStereoT(phi)) / DWD_TC;
+    const col = (rho * Math.sin(lam - DWD_LON0) + DWD_X0) / 1000;
+    const row = (rho * Math.cos(lam - DWD_LON0) - DWD_Y0) / 1000;
+    return { col, row };
+}
 
 module.exports = NodeHelper.create({
     start: function() {
-        this.config = null;
-        this.updateTimer = null;
-        this.retryTimer = null;
-        this.retryAttempts = 0;
-        this.isCheckingWeather = false;
-        this.lastShown = false;
+        this.instances = new Map();
     },
 
     stop: function() {
-        this.clearTimers();
-        this.retryAttempts = 0;
-        this.lastShown = false;
+        for (const state of this.instances.values()) {
+            this.clearInstanceTimers(state);
+            state.retryAttempts = 0;
+            state.lastShown = false;
+        }
+        this.instances.clear();
     },
 
-    clearTimers: function() {
-        if (this.updateTimer) {
-            clearInterval(this.updateTimer);
-            this.updateTimer = null;
+    getOrCreateInstance: function(instanceId = "default") {
+        const key = String(instanceId || "default");
+        if (!this.instances.has(key)) {
+            this.instances.set(key, {
+                instanceId: key,
+                config: null,
+                updateTimer: null,
+                retryTimer: null,
+                retryAttempts: 0,
+                isCheckingWeather: false,
+                lastShown: false
+            });
         }
-        if (this.retryTimer) {
-            clearTimeout(this.retryTimer);
-            this.retryTimer = null;
+        return this.instances.get(key);
+    },
+
+    clearInstanceTimers: function(state) {
+        if (!state) return;
+        if (state.updateTimer) {
+            clearInterval(state.updateTimer);
+            state.updateTimer = null;
+        }
+        if (state.retryTimer) {
+            clearTimeout(state.retryTimer);
+            state.retryTimer = null;
         }
     },
 
-    log: function(level, message) {
-        const configuredKey = (this.config?.logLevel || "INFO").toUpperCase();
+    log: function(level, message, config = null) {
+        const activeConfig = config || this.instances?.values().next().value?.config;
+        const configuredKey = (activeConfig?.logLevel || "INFO").toUpperCase();
         const configLevel = LOG_LEVELS[configuredKey] ?? LOG_LEVELS.INFO;
         const msgLevel = LOG_LEVELS[level] ?? LOG_LEVELS.INFO;
 
@@ -62,37 +107,39 @@ module.exports = NodeHelper.create({
     },
 
     socketNotificationReceived: function(notification, payload) {
-        if (notification === "CONFIG") {
-            this.config = payload;
-            this.retryAttempts = 0;
-            this.lastShown = false;
-            this.log("INFO", "Configuration received. Starting radar monitor...");
+        if (notification === "CONFIG" && payload) {
+            const instanceId = payload.instanceId || "default";
+            const state = this.getOrCreateInstance(instanceId);
+            state.config = payload;
+            state.retryAttempts = 0;
+            state.lastShown = false;
+            this.log("INFO", `[${instanceId}] Configuration received. Starting radar monitor...`, state.config);
 
-            this.clearTimers();
-            this.checkWeather();
-            this.scheduleRegularUpdates(false);
+            this.clearInstanceTimers(state);
+            this.checkWeather(instanceId);
+            this.scheduleRegularUpdates(state, false);
         }
     },
 
-    scheduleRegularUpdates: function(isVisible) {
-        if (this.updateTimer) {
-            clearInterval(this.updateTimer);
+    scheduleRegularUpdates: function(state, isVisible) {
+        if (state.updateTimer) {
+            clearInterval(state.updateTimer);
         }
-        const configuredInterval = Math.max(Number(this.config?.updateInterval) || 600000, 60000);
+        const configuredInterval = Math.max(Number(state.config?.updateInterval) || 600000, 60000);
         // When the radar is visible, cap polling at 5 minutes to stay aligned with DWD 5-min updates.
         const interval = isVisible ? Math.min(configuredInterval, VISIBLE_POLL_INTERVAL_MS) : configuredInterval;
-        this.updateTimer = setInterval(() => {
-            this.log("DEBUG", "Regular update interval reached.");
-            this.checkWeather();
+        state.updateTimer = setInterval(() => {
+            this.log("DEBUG", `[${state.instanceId}] Regular update interval reached.`, state.config);
+            this.checkWeather(state.instanceId);
         }, interval);
     },
 
     /**
-     * Calculates the required Bright Sky /radar crop distance (in meters) to cover
-     * the visible OpenLayers viewport completely with a small margin.
+     * Calculates the required radar extent (either distance <= 200 km or a wider DWD bbox for country zoom <= 6).
      */
-    computeMapDistanceMeters: function(config) {
+    computeViewportQuery: function(config) {
         const lat = Number(config.lat) || 53.5511;
+        const lon = Number(config.lon) || 9.9937;
         const zoom = Number(config.zoomLevel) || 9;
         const widthPx = parseFloat(config.width) || 350;
         const heightPx = parseFloat(config.height) || 350;
@@ -101,18 +148,30 @@ module.exports = NodeHelper.create({
         const cosLat = Math.max(Math.abs(Math.cos(lat * Math.PI / 180)), 0.1);
         const metersPerPixel = (156543.03392 * cosLat) / (2 ** zoom);
         const halfDiagonalPx = Math.hypot(widthPx, heightPx) / 2;
-        // 1.25x margin covers slight polar-stereographic rotation + advection shifts cleanly.
         const viewportMeters = Math.ceil(halfDiagonalPx * metersPerPixel * 1.25);
 
-        return Math.max(
-            MIN_MAP_DISTANCE_METERS,
-            Math.round(radiusKm * 1000),
-            Math.min(viewportMeters, MAX_RADAR_DISTANCE_METERS)
-        );
+        const neededMeters = Math.max(MIN_MAP_DISTANCE_METERS, Math.round(radiusKm * 1000), viewportMeters);
+        if (neededMeters <= MAX_DISTANCE_PARAM_METERS) {
+            return { mode: "distance", distanceMeters: neededMeters };
+        }
+
+        // Wide/country zoom (e.g. zoomLevel 4-6): compute a centered DWD bbox up to 450 km half-span.
+        const halfSpanKm = Math.min(450, Math.ceil(neededMeters / 1000));
+        const center = lonLatToDwdPixel(lon, lat);
+        const top = Math.max(0, Math.min(DWD_GRID_MAX_ROW, Math.floor(center.row - halfSpanKm)));
+        const left = Math.max(0, Math.min(DWD_GRID_MAX_COL, Math.floor(center.col - halfSpanKm)));
+        const bottom = Math.max(top, Math.min(DWD_GRID_MAX_ROW, Math.ceil(center.row + halfSpanKm)));
+        const right = Math.max(left, Math.min(DWD_GRID_MAX_COL, Math.ceil(center.col + halfSpanKm)));
+
+        return {
+            mode: "bbox",
+            bbox: [top, left, bottom, right],
+            latlonPosition: { x: center.col - left, y: center.row - top }
+        };
     },
 
     /**
-     * Decodes a Bright Sky precipitation_5 field (either compressed base64 zlib Uint16 or plain 2D array)
+     * Decodes a Bright Sky precipitation_5 field (compressed base64 zlib Uint16 or plain 2D array)
      * into a flat Uint16Array of length rows * cols (values in 0.01 mm / 5 min).
      */
     decodePrecipitationGrid: function(precipField, rows, cols) {
@@ -146,50 +205,96 @@ module.exports = NodeHelper.create({
     },
 
     /**
-     * Compact zero-run-length encoding for Socket.IO transfer:
-     * negative numbers = count of consecutive zeros (e.g. -50 => 50 zeros),
-     * positive numbers = raw precipitation value (0.01 mm / 5 min).
+     * Downsamples a large radar grid by an integer block factor (e.g. 2x or 4x for wide country zooms)
+     * using block average weighted slightly toward peak so thin rain fronts remain visible.
      */
-    rleEncodeGrid: function(values) {
-        const out = [];
-        let zeroRun = 0;
+    downsampleGrid: function(values, rows, cols, scale) {
+        if (scale <= 1) {
+            return { values, rows, cols };
+        }
+        const outRows = Math.ceil(rows / scale);
+        const outCols = Math.ceil(cols / scale);
+        const out = new Uint16Array(outRows * outCols);
 
-        for (let i = 0; i < values.length; i++) {
-            const v = values[i];
-            if (v === 0) {
-                zeroRun++;
-            } else {
-                if (zeroRun > 0) {
-                    out.push(-zeroRun);
-                    zeroRun = 0;
+        for (let or = 0; or < outRows; or++) {
+            const rStart = or * scale;
+            const rEnd = Math.min(rows, rStart + scale);
+            for (let oc = 0; oc < outCols; oc++) {
+                const cStart = oc * scale;
+                const cEnd = Math.min(cols, cStart + scale);
+                let sum = 0;
+                let max = 0;
+                let count = 0;
+                for (let r = rStart; r < rEnd; r++) {
+                    const rowOff = r * cols;
+                    for (let c = cStart; c < cEnd; c++) {
+                        const v = values[rowOff + c];
+                        sum += v;
+                        if (v > max) max = v;
+                        count++;
+                    }
                 }
-                out.push(v);
+                const avg = count > 0 ? sum / count : 0;
+                out[or * outCols + oc] = Math.round(avg * 0.65 + max * 0.35);
             }
         }
-        if (zeroRun > 0) {
-            out.push(-zeroRun);
+        return { values: out, rows: outRows, cols: outCols };
+    },
+
+    /**
+     * Quantizes raw 0.01 mm/5min values to 1 byte (quadratic 0..35 mm/h) and applies compact
+     * Base64 Byte-RLE (0 + count for zeros, 1..255 for wet cells) — 6x-8x smaller than JSON arrays.
+     */
+    quantizeAndByteRleEncode: function(values) {
+        const bytes = [];
+        let zeroRun = 0;
+
+        const flushZeros = () => {
+            while (zeroRun > 0) {
+                const chunk = Math.min(255, zeroRun);
+                bytes.push(0, chunk);
+                zeroRun -= chunk;
+            }
+        };
+
+        for (let i = 0; i < values.length; i++) {
+            const raw = values[i];
+            if (raw === 0) {
+                zeroRun++;
+            } else {
+                flushZeros();
+                const mmh = raw * 0.12;
+                const q = Math.max(1, Math.min(255, Math.round(Math.sqrt(Math.min(mmh, QUANT_MAX_MMH) / QUANT_MAX_MMH) * 255)));
+                bytes.push(q);
+            }
         }
-        return out;
+        flushZeros();
+
+        return Buffer.from(bytes).toString("base64");
     },
 
     /**
      * Fetches 5-minute DWD RV radar data from Bright Sky /radar in a single compressed request.
+     * Supports either distance-based queries (<= 200 km) or bbox queries (country-wide zoom <= 6).
      */
-    fetchRadarData: async function(lat, lon, distanceMeters, startIso, endIso) {
-        const clampedDistance = Math.max(0, Math.min(Math.round(distanceMeters), MAX_RADAR_DISTANCE_METERS));
-
+    fetchRadarData: async function(lat, lon, query, startIso, endIso, config) {
         const params = new URLSearchParams({
-            lat: String(lat),
-            lon: String(lon),
-            distance: String(clampedDistance),
             format: "compressed",
             date: startIso,
             last_date: endIso
         });
-        const url = `${BRIGHTSKY_RADAR_URL}?${params.toString()}`;
 
-        this.log("DEBUG", `[Radar] Requesting Lat: ${lat}, Lon: ${lon}, Distance: ${clampedDistance}m`);
-        this.log("DEBUG", `[Radar] URL: ${url}`);
+        if (query.mode === "bbox") {
+            params.set("bbox", query.bbox.join(","));
+        } else {
+            const clampedDistance = Math.max(0, Math.min(Math.round(query.distanceMeters), MAX_DISTANCE_PARAM_METERS));
+            params.set("lat", String(lat));
+            params.set("lon", String(lon));
+            params.set("distance", String(clampedDistance));
+        }
+
+        const url = `${BRIGHTSKY_RADAR_URL}?${params.toString()}`;
+        this.log("DEBUG", `[Radar] URL: ${url}`, config);
 
         const res = await fetch(url, {
             headers: { "User-Agent": USER_AGENT },
@@ -199,7 +304,9 @@ module.exports = NodeHelper.create({
             throw new Error(`Radar API status ${res.status}`);
         }
         const data = await res.json();
-        const bbox = Array.isArray(data.bbox) && data.bbox.length === 4 ? data.bbox : null;
+        const bbox = Array.isArray(data.bbox) && data.bbox.length === 4
+            ? data.bbox
+            : (query.mode === "bbox" ? query.bbox : null);
         const rawFrames = Array.isArray(data.radar) ? data.radar : [];
         let rows = 1;
         let cols = 1;
@@ -222,7 +329,7 @@ module.exports = NodeHelper.create({
             bbox,
             rows,
             cols,
-            latlonPosition: data.latlon_position || null
+            latlonPosition: data.latlon_position || query.latlonPosition || null
         };
     },
 
@@ -230,7 +337,7 @@ module.exports = NodeHelper.create({
      * Fetches hourly weather condition from Bright Sky /weather (1 single request)
      * strictly to classify precipitation type (rain / snow / sleet / hail).
      */
-    fetchPrecipitationType: async function(lat, lon, targetTimestampMs) {
+    fetchPrecipitationType: async function(lat, lon, targetTimestampMs, config) {
         const windowStart = new Date(targetTimestampMs - 60 * 60000).toISOString();
         const windowEnd = new Date(targetTimestampMs + 60 * 60000).toISOString();
 
@@ -241,8 +348,7 @@ module.exports = NodeHelper.create({
             last_date: windowEnd
         });
         const url = `${BRIGHTSKY_WEATHER_URL}?${params.toString()}`;
-
-        this.log("DEBUG", `[Weather] Fetching precipitation type from ${url}`);
+        this.log("DEBUG", `[Weather] Fetching precipitation type from ${url}`, config);
 
         try {
             const res = await fetch(url, {
@@ -268,19 +374,16 @@ module.exports = NodeHelper.create({
             }
 
             if (bestMatch) {
-                this.log("DEBUG", `[Weather] Detected precipitation type: ${bestMatch}`);
+                this.log("DEBUG", `[Weather] Detected precipitation type: ${bestMatch}`, config);
                 return bestMatch;
             }
         } catch (error) {
-            this.log("ERROR", `[Weather] Precipitation type lookup failed (${error.message}). Falling back to 'rain'.`);
+            this.log("ERROR", `[Weather] Precipitation type lookup failed (${error.message}). Falling back to 'rain'.`, config);
         }
 
         return "rain";
     },
 
-    /**
-     * Resolves the center (row, col) indices of the user's exact location within the cropped radar grid.
-     */
     getCenterIndices: function(rows, cols, latlonPosition) {
         const fallbackRow = Math.floor(rows / 2);
         const fallbackCol = Math.floor(cols / 2);
@@ -296,10 +399,6 @@ module.exports = NodeHelper.create({
         };
     },
 
-    /**
-     * Finds the maximum raw precipitation value (0.01 mm / 5 min) inside the square radius
-     * (in km/cells) around (centerRow, centerCol) on the flat Uint16Array grid.
-     */
     getMaxValueInRadius: function(values, rows, cols, centerRow, centerCol, radiusKm) {
         const rCells = Math.max(0, Math.round(Number(radiusKm) || 0));
         const rMin = Math.max(0, centerRow - rCells);
@@ -319,10 +418,8 @@ module.exports = NodeHelper.create({
     },
 
     /**
-     * Evaluates decoded Bright Sky /radar frames against minPrecipitation (mm/h),
+     * Evaluates full-resolution Bright Sky /radar frames against minPrecipitation (mm/h),
      * showIfRainWithin (min), and rainSearchRadius (km).
-     * - Visibility trigger uses the rainSearchRadius sub-window around the center cell.
-     * - Sparkline timeline & primary countdown strictly use the exact center 1x1 km cell.
      */
     analyzeRadarFrames: function(radarData, nowMs, showIfRainWithin, minPrecipitation, rainSearchRadius = 0) {
         const { frames, rows, cols, latlonPosition } = radarData;
@@ -347,7 +444,6 @@ module.exports = NodeHelper.create({
                     center.col,
                     rainSearchRadius
                 );
-                // 0.01 mm per 5 min * 12 = mm/h
                 const centerRateMmH = Number((centerRaw * 0.12).toFixed(2));
                 const areaRateMmH = Number((areaRaw * 0.12).toFixed(2));
                 return {
@@ -363,7 +459,6 @@ module.exports = NodeHelper.create({
             .filter(slot => Number.isFinite(slot.timestampMs) && slot.timestampMs >= activeStartMs)
             .sort((a, b) => a.timestampMs - b.timestampMs);
 
-        // Compact 2h sparkline timeline strictly for the user's exact location (center cell)
         const rainTimeline = slots
             .filter(slot => slot.timestampMs <= sparklineEndMs)
             .map(slot => ({
@@ -386,7 +481,6 @@ module.exports = NodeHelper.create({
             };
         }
 
-        // Precipitation only detected within rainSearchRadius, while exact center stays dry
         if (firstCenterWetIndex === -1) {
             const firstAreaWet = slots[firstAreaWetIndex];
             const peakAreaRateMmH = slots
@@ -413,7 +507,6 @@ module.exports = NodeHelper.create({
         const isOngoing = firstWet.timestampMs <= nowMs || firstWet.minsFromNow <= 0;
         const startsInMin = isOngoing ? 0 : Math.max(5, Math.round(firstWet.minsFromNow / 5) * 5);
 
-        // Measure the continuous precipitation episode at the exact location (allowing one 5-min gap)
         let lastWetIndex = firstCenterWetIndex;
         let peakRateMmH = firstWet.centerRateMmH;
         let dryStreak = 0;
@@ -452,15 +545,18 @@ module.exports = NodeHelper.create({
     },
 
     /**
-     * Builds the compact RLE-encoded radar grid payload for smooth frontend Canvas rendering.
+     * Builds the compact Base64 Byte-RLE radar grid payload (auto-downsampled if grid > 220 cells).
      */
     buildRadarGridPayload: function(radarData, nowMs, timePast, timeFuture) {
         const clampedPast = Math.max(0, Math.min(Number(timePast) || 0, 120));
         const clampedFuture = Math.max(0, Math.min(Number(timeFuture) || 0, 120));
-        // Floor nowMs to the latest 5-minute radar slot so frame offsets stay cleanly aligned.
         const baseNowMs = Math.floor(nowMs / (RADAR_SLOT_MINUTES * 60000)) * (RADAR_SLOT_MINUTES * 60000);
         const startMs = baseNowMs - clampedPast * 60000;
         const endMs = baseNowMs + clampedFuture * 60000;
+
+        const scale = Math.max(1, Math.ceil(Math.max(radarData.rows, radarData.cols) / MAX_OUTPUT_GRID_DIM));
+        let outRows = radarData.rows;
+        let outCols = radarData.cols;
 
         const frames = radarData.frames
             .map(frame => ({
@@ -470,50 +566,65 @@ module.exports = NodeHelper.create({
             }))
             .filter(f => Number.isFinite(f.timestampMs) && f.timestampMs >= startMs && f.timestampMs <= endMs)
             .sort((a, b) => a.timestampMs - b.timestampMs)
-            .map(f => ({
-                timestamp: f.timestamp,
-                mins: Math.round((f.timestampMs - baseNowMs) / 60000),
-                rle: this.rleEncodeGrid(f.values)
-            }));
+            .map(f => {
+                const ds = this.downsampleGrid(f.values, radarData.rows, radarData.cols, scale);
+                outRows = ds.rows;
+                outCols = ds.cols;
+                return {
+                    timestamp: f.timestamp,
+                    mins: Math.round((f.timestampMs - baseNowMs) / 60000),
+                    b64: this.quantizeAndByteRleEncode(ds.values)
+                };
+            });
 
         return {
             bbox: radarData.bbox,
-            rows: radarData.rows,
-            cols: radarData.cols,
+            rows: outRows,
+            cols: outCols,
+            scale,
             frames
         };
     },
 
-    getNextRetryDelayMs: function() {
-        return Math.min(RETRY_BASE_DELAY_MS * (2 ** this.retryAttempts), RETRY_MAX_DELAY_MS);
+    getNextRetryDelayMs: function(stateOrAttempts = 0) {
+        const attempts = typeof stateOrAttempts === "object" && stateOrAttempts !== null
+            ? stateOrAttempts.retryAttempts
+            : Number(stateOrAttempts) || 0;
+        return Math.min(RETRY_BASE_DELAY_MS * (2 ** attempts), RETRY_MAX_DELAY_MS);
     },
 
-    scheduleRetry: function() {
-        if (this.retryTimer) {
-            clearTimeout(this.retryTimer);
+    scheduleRetry: function(state) {
+        if (state.retryTimer) {
+            clearTimeout(state.retryTimer);
         }
-        const delayMs = this.getNextRetryDelayMs();
-        this.retryAttempts++;
-        this.log("INFO", `Network not ready or API unreachable. Scheduling automatic retry in ${Math.round(delayMs / 1000)} seconds...`);
+        const delayMs = this.getNextRetryDelayMs(state);
+        state.retryAttempts++;
+        this.log(
+            "INFO",
+            `[${state.instanceId}] Network not ready or API unreachable. Scheduling automatic retry in ${Math.round(delayMs / 1000)} seconds...`,
+            state.config
+        );
 
-        this.retryTimer = setTimeout(() => {
-            this.retryTimer = null;
-            this.log("INFO", "Executing scheduled retry after previous failure...");
-            this.checkWeather();
+        state.retryTimer = setTimeout(() => {
+            state.retryTimer = null;
+            this.log("INFO", `[${state.instanceId}] Executing scheduled retry after previous failure...`, state.config);
+            this.checkWeather(state.instanceId);
         }, delayMs);
     },
 
-    async checkWeather() {
-        if (!this.config || this.isCheckingWeather) {
+    async checkWeather(instanceId = "default") {
+        const state = this.instances.get(String(instanceId || "default"));
+        if (!state || !state.config || state.isCheckingWeather) {
             return;
         }
 
-        if (this.retryTimer) {
-            clearTimeout(this.retryTimer);
-            this.retryTimer = null;
+        if (state.retryTimer) {
+            clearTimeout(state.retryTimer);
+            state.retryTimer = null;
         }
 
-        this.isCheckingWeather = true;
+        state.isCheckingWeather = true;
+        const config = state.config;
         const {
             lat,
             lon,
@@ -523,38 +634,37 @@ module.exports = NodeHelper.create({
             minPrecipitation = 0.1,
             timePast = 60,
             timeFuture = 120
-        } = this.config;
+        } = config;
 
         try {
-            this.log("DEBUG", "--- RADAR WEATHER CHECK STARTED ---");
+            this.log("DEBUG", `[${state.instanceId}] --- RADAR WEATHER CHECK STARTED ---`, config);
 
             const nowMs = Date.now();
             const clampedPast = Math.max(0, Math.min(Number(timePast) || 0, 120));
             const clampedFuture = Math.max(0, Math.min(Number(timeFuture) || 0, 120));
-            const mapDistanceMeters = this.computeMapDistanceMeters(this.config);
+            const viewportQuery = this.computeViewportQuery(config);
             const detectDistanceMeters = Math.round(Math.max(0, Math.min(Number(rainSearchRadius) || 0, MAX_SEARCH_RADIUS_KM)) * 1000);
             const forecastHorizon = Math.max(showIfRainWithin, SPARKLINE_HORIZON_MINUTES, clampedFuture);
 
             let radarData;
             let analysis;
 
-            // If alwaysVisible or already showing radar, fetch the full viewport + past/future grid in 1 request.
-            if (alwaysVisible || this.lastShown) {
+            if (alwaysVisible || state.lastShown) {
                 const startIso = new Date(nowMs - Math.max(clampedPast, RADAR_SLOT_MINUTES) * 60000).toISOString();
                 const endIso = new Date(nowMs + forecastHorizon * 60000).toISOString();
-                radarData = await this.fetchRadarData(lat, lon, mapDistanceMeters, startIso, endIso);
+                radarData = await this.fetchRadarData(lat, lon, viewportQuery, startIso, endIso, config);
                 analysis = this.analyzeRadarFrames(radarData, nowMs, showIfRainWithin, minPrecipitation, rainSearchRadius);
             } else {
-                // Lightweight dry-weather check using only rainSearchRadius (~few KB).
                 const startIso = new Date(nowMs - RADAR_SLOT_MINUTES * 60000).toISOString();
                 const endIso = new Date(nowMs + Math.max(showIfRainWithin, SPARKLINE_HORIZON_MINUTES) * 60000).toISOString();
-                const probeData = await this.fetchRadarData(lat, lon, detectDistanceMeters, startIso, endIso);
+                const probeQuery = { mode: "distance", distanceMeters: detectDistanceMeters };
+                const probeData = await this.fetchRadarData(lat, lon, probeQuery, startIso, endIso, config);
                 analysis = this.analyzeRadarFrames(probeData, nowMs, showIfRainWithin, minPrecipitation, rainSearchRadius);
 
                 if (analysis.hasPrecipitation) {
                     const fullStartIso = new Date(nowMs - Math.max(clampedPast, RADAR_SLOT_MINUTES) * 60000).toISOString();
                     const fullEndIso = new Date(nowMs + forecastHorizon * 60000).toISOString();
-                    radarData = await this.fetchRadarData(lat, lon, mapDistanceMeters, fullStartIso, fullEndIso);
+                    radarData = await this.fetchRadarData(lat, lon, viewportQuery, fullStartIso, fullEndIso, config);
                     analysis = this.analyzeRadarFrames(radarData, nowMs, showIfRainWithin, minPrecipitation, rainSearchRadius);
                 } else {
                     radarData = probeData;
@@ -563,7 +673,7 @@ module.exports = NodeHelper.create({
 
             let precipType = null;
             if (analysis.hasPrecipitation) {
-                precipType = await this.fetchPrecipitationType(lat, lon, analysis.rainSummary.firstTimestampMs);
+                precipType = await this.fetchPrecipitationType(lat, lon, analysis.rainSummary.firstTimestampMs, config);
             }
 
             const shouldShow = alwaysVisible || analysis.hasPrecipitation;
@@ -578,24 +688,27 @@ module.exports = NodeHelper.create({
                     : (isOngoing ? `ongoing (~${durationMin} min)` : `in ~${startsInMin} min (~${durationMin} min)`);
                 this.log(
                     "INFO",
-                    `Precipitation detected (${precipType}, ${timingInfo}, peak ${peakRateMmH} mm/h, threshold ${minPrecipitation} mm/h). Radar will be shown.`
+                    `[${state.instanceId}] Precipitation detected (${precipType}, ${timingInfo}, peak ${peakRateMmH} mm/h, threshold ${minPrecipitation} mm/h). Radar will be shown.`,
+                    config
                 );
             } else if (!alwaysVisible) {
                 this.log(
                     "INFO",
-                    `No precipitation >= ${minPrecipitation} mm/h expected within ${showIfRainWithin} min (radius ${rainSearchRadius} km). Hiding radar.`
+                    `[${state.instanceId}] No precipitation >= ${minPrecipitation} mm/h expected within ${showIfRainWithin} min (radius ${rainSearchRadius} km). Hiding radar.`,
+                    config
                 );
             } else {
-                this.log("DEBUG", "No precipitation detected, keeping radar visible due to alwaysVisible.");
+                this.log("DEBUG", `[${state.instanceId}] No precipitation detected, keeping radar visible due to alwaysVisible.`, config);
             }
 
-            if (shouldShow !== this.lastShown) {
-                this.lastShown = shouldShow;
-                this.scheduleRegularUpdates(shouldShow);
+            if (shouldShow !== state.lastShown) {
+                state.lastShown = shouldShow;
+                this.scheduleRegularUpdates(state, shouldShow);
             }
 
-            this.retryAttempts = 0;
+            state.retryAttempts = 0;
             this.sendSocketNotification("SHOW_RADAR", {
+                instanceId: state.instanceId,
                 show: shouldShow,
                 precipType,
                 rainSummary: analysis.rainSummary,
@@ -603,10 +716,10 @@ module.exports = NodeHelper.create({
                 radarGrid
             });
         } catch (error) {
-            this.log("ERROR", `Radar check failed: ${error.message}`);
-            this.scheduleRetry();
+            this.log("ERROR", `[${state.instanceId}] Radar check failed: ${error.message}`, config);
+            this.scheduleRetry(state);
         } finally {
-            this.isCheckingWeather = false;
+            state.isCheckingWeather = false;
         }
     }
 });

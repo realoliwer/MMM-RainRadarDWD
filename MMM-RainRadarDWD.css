@@ -1,5 +1,5 @@
 /* Container styling to keep the map and docked footer visually clean */
-#rainradar-wrapper {
+.rainradar-wrapper {
     position: relative;
     display: flex;
     flex-direction: column;
@@ -9,8 +9,8 @@
     background-color: #000;
 }
 
-/* Map stage holding the canvas, marker, and top overlays */
-#rainradar-map-stage {
+/* Map stage holding the OSM basemap, radar canvas, marker, and top overlays */
+.rainradar-map-stage {
     position: relative;
     flex: 1;
     min-height: 0;
@@ -18,15 +18,44 @@
     overflow: hidden;
 }
 
-/* Map canvas container */
-#rainradar-map {
+/* Native Slippy-Tile OSM basemap container */
+.rainradar-map {
+    position: relative;
     width: 100%;
     height: 100%;
     background-color: #111;
+    overflow: hidden;
+}
+
+.rainradar-tile-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+.rainradar-tile {
+    position: absolute;
+    display: block;
+    user-select: none;
+    pointer-events: none;
+}
+
+/* Single smooth interpolated Canvas overlay for DWD radar precipitation */
+.rainradar-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 5;
+    pointer-events: none;
+}
+
+.radar-canvas-soft {
+    filter: blur(1px) saturate(1.15);
 }
 
 /* Time & countdown display overlay */
-#rainradar-time {
+.rainradar-time {
     position: absolute;
     top: 5px;
     left: 5px;
@@ -40,7 +69,7 @@
     font-family: Arial, sans-serif;
 }
 
-#rainradar-wrapper.has-timeline #rainradar-time {
+.rainradar-wrapper.has-timeline .rainradar-time {
     top: 8px;
 }
 
@@ -56,7 +85,7 @@
     font-weight: bold;
 }
 
-/* OpenStreetMap attribution overlay */
+/* DWD + OpenStreetMap attribution overlay */
 .rainradar-attribution {
     position: absolute;
     bottom: 2px;
@@ -72,20 +101,6 @@
     text-decoration: none;
 }
 
-/* Single smooth interpolated Canvas overlay for DWD radar precipitation */
-.radar-canvas {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    z-index: 5;
-    pointer-events: none;
-}
-
-.radar-canvas-soft {
-    filter: blur(1px) saturate(1.15);
-}
-
 /* Central GPS Location Marker */
 .rainradar-marker {
     position: absolute;
@@ -99,7 +114,7 @@
 }
 
 /* --- Dynamic Legend Layouts --- */
-#rainradar-custom-legend {
+.rainradar-custom-legend {
     position: absolute;
     z-index: 10;
     background: rgba(0, 0, 0, 0.7);
@@ -113,7 +128,7 @@
     box-sizing: border-box;
 }
 
-/* Configuration for Horizontal placement (Top/Bottom) */
+/* Configuration for Horizontal placement (Top overlay) */
 .legend-horizontal {
     flex-direction: column;
     width: 70%;
@@ -126,7 +141,7 @@
     width: 100%;
     background: linear-gradient(to right, #00ffff, #00ff00, #ffff00, #ffaa00, #ff0000, #ff00ff);
     border-radius: 3px;
-    box-shadow: inset 0 0 3px rgba(0,0,0,0.5);
+    box-shadow: inset 0 0 3px rgba(0, 0, 0, 0.5);
 }
 
 .legend-horizontal .legend-labels {
@@ -136,7 +151,7 @@
     font-weight: bold;
 }
 
-/* Configuration for Vertical placement (Left/Right) */
+/* Configuration for Vertical placement (Left/Right overlay) */
 .legend-vertical {
     flex-direction: row;
     height: 70%;
@@ -149,7 +164,7 @@
     height: 100%;
     background: linear-gradient(to top, #00ffff, #00ff00, #ffff00, #ffaa00, #ff0000, #ff00ff);
     border-radius: 3px;
-    box-shadow: inset 0 0 3px rgba(0,0,0,0.5);
+    box-shadow: inset 0 0 3px rgba(0, 0, 0, 0.5);
 }
 
 .legend-vertical .legend-labels {
@@ -165,12 +180,12 @@
 .legend-pos-left { left: 10px; }
 .legend-pos-right { right: 10px; }
 
-#rainradar-wrapper.has-countdown .legend-pos-top {
+.rainradar-wrapper.has-countdown .legend-pos-top {
     top: 58px;
 }
 
 /* --- Docked Outside Footer (Sparkline + Compact Bottom Legend) --- */
-#rainradar-footer {
+.rainradar-footer {
     flex-shrink: 0;
     background: #000;
     border-top: 1px solid rgba(255, 255, 255, 0.1);
@@ -182,7 +197,7 @@
 }
 
 /* Compact single-row legend when docked inside the footer */
-#rainradar-custom-legend.legend-docked {
+.rainradar-custom-legend.legend-docked {
     position: static;
     background: transparent;
     padding: 0;
@@ -195,7 +210,7 @@
     text-shadow: none;
 }
 
-#rainradar-custom-legend.legend-docked .legend-bar {
+.rainradar-custom-legend.legend-docked .legend-bar {
     flex: 1;
     height: 5px;
     background: linear-gradient(to right, #00ffff, #00ff00, #ffff00, #ffaa00, #ff0000, #ff00ff);
@@ -210,7 +225,7 @@
 }
 
 /* --- 2-Hour Mini Precipitation Intensity Sparkline --- */
-#rainradar-sparkline {
+.rainradar-sparkline {
     width: 100%;
     display: flex;
     flex-direction: column;
@@ -249,7 +264,7 @@
 }
 
 /* --- Subtle Animation Timeline Progress Bar (Top Edge, above timestamp) --- */
-#rainradar-timeline {
+.rainradar-timeline {
     position: absolute;
     left: 0;
     right: 0;

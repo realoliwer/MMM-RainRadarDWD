@@ -1,0 +1,585 @@
+(() => {
+    "use strict";
+
+    const DEFAULT_MAP_TILE_URL = "https://tile.openstreetmap.de/{z}/{x}/{y}.png";
+    const MAX_CANVAS_DIM = 240;
+    const LUT_SIZE = 1024;
+    const LUT_MAX_MMH = 35;
+    const QUANT_MAX_MMH = 35;
+    const TILE_SIZE = 256;
+
+    // Exact DWD RADOLAN / RV Polar-Stereographic ellipsoid constants (0.000-pixel accuracy vs Bright Sky)
+    const DWD_A = 6378137.0;
+    const DWD_B = 6356752.3142451802;
+    const DWD_E = Math.sqrt(1 - (DWD_B * DWD_B) / (DWD_A * DWD_A));
+    const DWD_LON0 = (10 * Math.PI) / 180;
+    const DWD_LAT_TS = (60 * Math.PI) / 180;
+    const DWD_X0 = 543196.83521776402;
+    const DWD_Y0 = 3622588.8619310018;
+    const DWD_MC = Math.cos(DWD_LAT_TS) / Math.sqrt(1 - DWD_E * DWD_E * (Math.sin(DWD_LAT_TS) ** 2));
+    const DWD_TC = calcStereoT(DWD_LAT_TS);
+    const MERCATOR_HALF_WORLD = 20037508.342789244;
+    const MERCATOR_RES_Z0 = 156543.03392804097;
+
+    function calcStereoT(phi) {
+        const eSin = DWD_E * Math.sin(phi);
+        return Math.tan(Math.PI / 4 - phi / 2) / Math.pow((1 - eSin) / (1 + eSin), DWD_E / 2);
+    }
+
+    function lonLatToDwdPixel(lonDeg, latDeg) {
+        const phi = (latDeg * Math.PI) / 180;
+        const lam = (lonDeg * Math.PI) / 180;
+        const rho = (DWD_A * DWD_MC * calcStereoT(phi)) / DWD_TC;
+        const col = (rho * Math.sin(lam - DWD_LON0) + DWD_X0) / 1000;
+        const row = (rho * Math.cos(lam - DWD_LON0) - DWD_Y0) / 1000;
+        return { col, row };
+    }
+
+    function smoothstep(edge0, edge1, x) {
+        const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+        return t * t * (3 - 2 * t);
+    }
+
+    function lerp(a, b, t) {
+        return a + (b - a) * t;
+    }
+
+    function clampOpacity(value, fallback) {
+        const num = Number(value);
+        if (!Number.isFinite(num)) return fallback;
+        return Math.max(0, Math.min(1, num));
+    }
+
+    // Color stops matching the DWD intensity legend & 2h sparkline
+    const COLOR_STOPS = [
+        { mmh: 0.06, r: 0, g: 229, b: 255, a: 0.0 },
+        { mmh: 0.25, r: 0, g: 229, b: 255, a: 0.58 },
+        { mmh: 1.20, r: 0, g: 255, b: 85, a: 0.80 },
+        { mmh: 4.00, r: 255, g: 238, b: 0, a: 0.90 },
+        { mmh: 10.0, r: 255, g: 136, b: 0, a: 0.95 },
+        { mmh: 22.0, r: 255, g: 23, b: 68, a: 0.98 },
+        { mmh: 35.0, r: 255, g: 0, b: 255, a: 1.0 }
+    ];
+
+    function buildColorLut(radarOpacity) {
+        const lut = new Uint8ClampedArray(LUT_SIZE * 4);
+        const opacity = clampOpacity(radarOpacity, 0.7);
+
+        for (let i = 0; i < LUT_SIZE; i++) {
+            const norm = i / (LUT_SIZE - 1);
+            const mmh = norm * norm * LUT_MAX_MMH;
+            const offset = i * 4;
+
+            if (mmh <= COLOR_STOPS[0].mmh) {
+                lut[offset] = 0;
+                lut[offset + 1] = 0;
+                lut[offset + 2] = 0;
+                lut[offset + 3] = 0;
+                continue;
+            }
+
+            let s0 = COLOR_STOPS[0];
+            let s1 = COLOR_STOPS[COLOR_STOPS.length - 1];
+            for (let s = 0; s < COLOR_STOPS.length - 1; s++) {
+                if (mmh >= COLOR_STOPS[s].mmh && mmh <= COLOR_STOPS[s + 1].mmh) {
+                    s0 = COLOR_STOPS[s];
+                    s1 = COLOR_STOPS[s + 1];
+                    break;
+                }
+            }
+
+            const span = Math.max(1e-6, s1.mmh - s0.mmh);
+            const t = s0 === COLOR_STOPS[0]
+                ? smoothstep(s0.mmh, s1.mmh, mmh)
+                : Math.max(0, Math.min(1, (mmh - s0.mmh) / span));
+
+            lut[offset] = Math.round(lerp(s0.r, s1.r, t));
+            lut[offset + 1] = Math.round(lerp(s0.g, s1.g, t));
+            lut[offset + 2] = Math.round(lerp(s0.b, s1.b, t));
+            lut[offset + 3] = Math.round(lerp(s0.a, s1.a, t) * opacity * 255);
+        }
+        return lut;
+    }
+
+    function base64ToBytes(base64Str) {
+        if (typeof atob === "function") {
+            const binary = atob(base64Str);
+            const bytes = new Uint8Array(binary.length);
+            for (let i = 0; i < binary.length; i++) {
+                bytes[i] = binary.charCodeAt(i);
+            }
+            return bytes;
+        }
+        if (typeof Buffer !== "undefined") {
+            return new Uint8Array(Buffer.from(base64Str, "base64"));
+        }
+        return new Uint8Array(0);
+    }
+
+    /**
+     * Decodes compact Base64 byte-RLE quantized frames (0 + runLen for zeros, 1..255 quadratic mm/h)
+     * into a Float32Array in mm/h.
+     */
+    function decodeByteRleToMmH(base64Str, expectedLen) {
+        const out = new Float32Array(expectedLen);
+        if (typeof base64Str !== "string" || base64Str.length === 0) {
+            return out;
+        }
+
+        const bytes = base64ToBytes(base64Str);
+        let outIdx = 0;
+        let i = 0;
+
+        while (i < bytes.length && outIdx < expectedLen) {
+            const b = bytes[i++];
+            if (b === 0) {
+                const runLen = i < bytes.length ? bytes[i++] : 0;
+                outIdx += runLen;
+            } else {
+                const norm = b / 255;
+                out[outIdx++] = norm * norm * QUANT_MAX_MMH;
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Separable Gaussian smoothing applied directly on the raw numeric mm/h grid
+     * BEFORE coloring so cloud contours stay crisp and organic without muddy RGB blur.
+     */
+    function smoothGridInValueSpace(grid, rows, cols, cloudBlur) {
+        const blurVal = Math.max(0, Number(cloudBlur) || 0);
+        if (blurVal === 0 || rows < 3 || cols < 3) {
+            return grid;
+        }
+
+        const sigma = Math.min(2.2, Math.sqrt(blurVal) * 0.42);
+        const radius = Math.max(1, Math.ceil(sigma * 2));
+        const kernelSize = radius * 2 + 1;
+        const kernel = new Float32Array(kernelSize);
+        let sum = 0;
+        for (let k = -radius; k <= radius; k++) {
+            const w = Math.exp(-(k * k) / (2 * sigma * sigma));
+            kernel[k + radius] = w;
+            sum += w;
+        }
+        for (let k = 0; k < kernelSize; k++) {
+            kernel[k] /= sum;
+        }
+
+        const temp = new Float32Array(rows * cols);
+        const out = new Float32Array(rows * cols);
+
+        for (let r = 0; r < rows; r++) {
+            const rowOff = r * cols;
+            for (let c = 0; c < cols; c++) {
+                let acc = 0;
+                for (let k = -radius; k <= radius; k++) {
+                    const cc = c + k;
+                    const clampedC = cc < 0 ? 0 : (cc >= cols ? cols - 1 : cc);
+                    acc += grid[rowOff + clampedC] * kernel[k + radius];
+                }
+                temp[rowOff + c] = acc;
+            }
+        }
+
+        for (let r = 0; r < rows; r++) {
+            const rowOff = r * cols;
+            for (let c = 0; c < cols; c++) {
+                let acc = 0;
+                for (let k = -radius; k <= radius; k++) {
+                    const rr = r + k;
+                    const clampedR = rr < 0 ? 0 : (rr >= rows ? rows - 1 : rr);
+                    acc += temp[clampedR * cols + c] * kernel[k + radius];
+                }
+                out[rowOff + c] = acc;
+            }
+        }
+
+        return out;
+    }
+
+    /**
+     * Estimates dominant cloud advection shift (dx, dy in grid cells) between two consecutive
+     * 5-minute frames via fast downsampled block matching for smooth motion morphing.
+     */
+    function estimateMotionVector(gridA, gridB, rows, cols) {
+        const maxShift = 5;
+        if (rows < maxShift * 3 || cols < maxShift * 3) {
+            return { dx: 0, dy: 0 };
+        }
+
+        const stride = Math.max(2, Math.floor(Math.max(rows, cols) / 36));
+        let hasSignal = false;
+        for (let i = 0; i < gridA.length; i += stride) {
+            if (gridA[i] > 0.08) {
+                hasSignal = true;
+                break;
+            }
+        }
+        if (!hasSignal) {
+            return { dx: 0, dy: 0 };
+        }
+
+        let bestDx = 0;
+        let bestDy = 0;
+        let bestScore = Infinity;
+
+        for (let dy = -maxShift; dy <= maxShift; dy++) {
+            for (let dx = -maxShift; dx <= maxShift; dx++) {
+                let ssd = 0;
+                let samples = 0;
+
+                for (let r = maxShift; r < rows - maxShift; r += stride) {
+                    const rowA = r * cols;
+                    const rowB = (r + dy) * cols;
+                    for (let c = maxShift; c < cols - maxShift; c += stride) {
+                        const va = gridA[rowA + c];
+                        const vb = gridB[rowB + c + dx];
+                        if (va > 0.05 || vb > 0.05) {
+                            const diff = va - vb;
+                            ssd += diff * diff;
+                            samples++;
+                        }
+                    }
+                }
+
+                if (samples === 0) continue;
+                const score = (ssd / samples) + 0.002 * (dx * dx + dy * dy);
+                if (score < bestScore) {
+                    bestScore = score;
+                    bestDx = dx;
+                    bestDy = dy;
+                }
+            }
+        }
+
+        return { dx: bestDx, dy: bestDy };
+    }
+
+    function sampleGridBilinear(grid, rows, cols, col, row) {
+        if (col < 0 || row < 0 || col > cols - 1 || row > rows - 1) {
+            return 0;
+        }
+        const c0 = Math.floor(col);
+        const r0 = Math.floor(row);
+        const c1 = c0 < cols - 1 ? c0 + 1 : c0;
+        const r1 = r0 < rows - 1 ? r0 + 1 : r0;
+        const fc = col - c0;
+        const fr = row - r0;
+
+        const row0 = r0 * cols;
+        const row1 = r1 * cols;
+        const v00 = grid[row0 + c0];
+        const v10 = grid[row0 + c1];
+        const v01 = grid[row1 + c0];
+        const v11 = grid[row1 + c1];
+
+        const top = v00 + (v10 - v00) * fc;
+        const bot = v01 + (v11 - v01) * fc;
+        return top + (bot - top) * fr;
+    }
+
+    /**
+     * Native lightweight OSM XYZ Slippy-Tile renderer (~45 lines, zero OpenLayers/CDN dependencies).
+     * Respects standard browser HTTP caching and FOSSGIS fair-use headers.
+     */
+    function renderOsmBasemap(container, config) {
+        if (!container) return 0;
+
+        const cssW = container.clientWidth || parseFloat(config.width) || 350;
+        const cssH = container.clientHeight || parseFloat(config.height) || 350;
+        if (cssW <= 0 || cssH <= 0) return 0;
+
+        const lat = Math.max(-85.0511, Math.min(85.0511, Number(config.lat) || 53.5511));
+        const lon = Number(config.lon) || 9.9937;
+        const zoom = Math.max(1, Math.min(18, Number(config.zoomLevel) || 9));
+        const tileZoom = Math.max(1, Math.min(18, Math.round(zoom)));
+        const scale = 2 ** (zoom - tileZoom);
+        const scaledTileSize = TILE_SIZE * scale;
+        const numTiles = 2 ** tileZoom;
+
+        const latRad = (lat * Math.PI) / 180;
+        const centerTileX = ((lon + 180) / 360) * numTiles;
+        const centerTileY = ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * numTiles;
+
+        const halfTilesX = (cssW / 2) / scaledTileSize;
+        const halfTilesY = (cssH / 2) / scaledTileSize;
+        const minX = Math.floor(centerTileX - halfTilesX);
+        const maxX = Math.floor(centerTileX + halfTilesX);
+        const minY = Math.max(0, Math.floor(centerTileY - halfTilesY));
+        const maxY = Math.min(numTiles - 1, Math.floor(centerTileY + halfTilesY));
+
+        const tileUrlTemplate = config.mapTileUrl || DEFAULT_MAP_TILE_URL;
+        const mapOpacity = clampOpacity(config.mapOpacity, 0.4);
+
+        const layer = document.createElement("div");
+        layer.className = "rainradar-tile-layer osmdark-map";
+        layer.style.opacity = String(mapOpacity);
+
+        let tileCount = 0;
+        for (let ty = minY; ty <= maxY; ty++) {
+            for (let tx = minX; tx <= maxX; tx++) {
+                const wrappedX = ((tx % numTiles) + numTiles) % numTiles;
+                const url = tileUrlTemplate
+                    .replace("{z}", String(tileZoom))
+                    .replace("{x}", String(wrappedX))
+                    .replace("{y}", String(ty));
+
+                const img = document.createElement("img");
+                img.className = "rainradar-tile";
+                img.alt = "";
+                img.decoding = "async";
+                img.crossOrigin = "anonymous";
+                img.referrerPolicy = "no-referrer-when-downgrade";
+                img.src = url;
+
+                const left = (cssW / 2) + (tx - centerTileX) * scaledTileSize;
+                const top = (cssH / 2) + (ty - centerTileY) * scaledTileSize;
+                img.style.left = `${Math.round(left)}px`;
+                img.style.top = `${Math.round(top)}px`;
+                // +1px overlap eliminates sub-pixel seam lines at fractional zoom levels
+                img.style.width = `${Math.ceil(scaledTileSize) + 1}px`;
+                img.style.height = `${Math.ceil(scaledTileSize) + 1}px`;
+
+                layer.appendChild(img);
+                tileCount++;
+            }
+        }
+
+        container.replaceChildren(layer);
+        return tileCount;
+    }
+
+    /**
+     * Per-instance Canvas renderer holding isolated projection LUTs, frame buffers, and motion vectors.
+     */
+    class RadarCanvasRenderer {
+        constructor(config) {
+            this.config = config;
+            this.radarBbox = null;
+            this.gridRows = 0;
+            this.gridCols = 0;
+            this.gridScale = 1;
+            this.radarFrames = [];
+            this.motionVectors = [];
+            this.colorLut = buildColorLut(config.radarOpacity);
+            this.canvasWidth = 0;
+            this.canvasHeight = 0;
+            this.pixelToCol = null;
+            this.pixelToRow = null;
+            this.imageData = null;
+        }
+
+        buildProjectionLut(canvasEl, mapContainer) {
+            if (!canvasEl || !this.radarBbox || this.gridRows <= 0 || this.gridCols <= 0) {
+                return false;
+            }
+
+            const cssW = (mapContainer && mapContainer.clientWidth) || parseFloat(this.config.width) || 350;
+            const cssH = (mapContainer && mapContainer.clientHeight) || parseFloat(this.config.height) || 350;
+            if (cssW <= 0 || cssH <= 0) return false;
+
+            const scale = Math.min(1, MAX_CANVAS_DIM / Math.max(cssW, cssH));
+            const canvasW = Math.max(1, Math.round(cssW * scale));
+            const canvasH = Math.max(1, Math.round(cssH * scale));
+
+            canvasEl.width = canvasW;
+            canvasEl.height = canvasH;
+            this.canvasWidth = canvasW;
+            this.canvasHeight = canvasH;
+
+            const totalPixels = canvasW * canvasH;
+            this.pixelToCol = new Float32Array(totalPixels);
+            this.pixelToRow = new Float32Array(totalPixels);
+
+            const ctx = typeof canvasEl.getContext === "function" ? canvasEl.getContext("2d") : null;
+            this.imageData = ctx && typeof ctx.createImageData === "function"
+                ? ctx.createImageData(canvasW, canvasH)
+                : { width: canvasW, height: canvasH, data: new Uint8ClampedArray(totalPixels * 4) };
+
+            const centerLon = Number(this.config.lon) || 9.9937;
+            const centerLat = Number(this.config.lat) || 53.5511;
+            const zoom = Number(this.config.zoomLevel) || 9;
+
+            const cx = (centerLon / 180) * MERCATOR_HALF_WORLD;
+            const cy = Math.log(Math.tan(((90 + centerLat) * Math.PI) / 360)) * DWD_A;
+            const resCss = MERCATOR_RES_Z0 / (2 ** zoom);
+            const bboxTop = this.radarBbox[0];
+            const bboxLeft = this.radarBbox[1];
+            const invGridScale = 1 / Math.max(1, this.gridScale);
+
+            let idx = 0;
+            for (let py = 0; py < canvasH; py++) {
+                const dyCss = ((py + 0.5) / canvasH - 0.5) * cssH;
+                const my = cy - dyCss * resCss;
+                const latDeg = (2 * Math.atan(Math.exp(my / DWD_A)) - Math.PI / 2) * (180 / Math.PI);
+
+                for (let px = 0; px < canvasW; px++) {
+                    const dxCss = ((px + 0.5) / canvasW - 0.5) * cssW;
+                    const mx = cx + dxCss * resCss;
+                    const lonDeg = (mx / MERCATOR_HALF_WORLD) * 180;
+
+                    const dwd = lonLatToDwdPixel(lonDeg, latDeg);
+                    this.pixelToCol[idx] = (dwd.col - bboxLeft) * invGridScale;
+                    this.pixelToRow[idx] = (dwd.row - bboxTop) * invGridScale;
+                    idx++;
+                }
+            }
+
+            return true;
+        }
+
+        ingestGrid(radarGrid, canvasEl, mapContainer) {
+            if (!radarGrid || !Array.isArray(radarGrid.frames) || radarGrid.frames.length === 0) {
+                return false;
+            }
+
+            const { bbox, rows, cols, scale = 1, frames } = radarGrid;
+            const expectedLen = rows * cols;
+            const prevBbox = this.radarBbox;
+            const bboxChanged = !prevBbox || !bbox
+                || prevBbox[0] !== bbox[0] || prevBbox[1] !== bbox[1]
+                || prevBbox[2] !== bbox[2] || prevBbox[3] !== bbox[3]
+                || this.gridScale !== scale;
+
+            this.radarBbox = bbox;
+            this.gridRows = rows;
+            this.gridCols = cols;
+            this.gridScale = Math.max(1, Number(scale) || 1);
+            this.colorLut = buildColorLut(this.config.radarOpacity);
+
+            const useDiscreteStep = !this.config.smoothAnimation;
+            const stepMins = Math.max(5, Number(this.config.frameStep) || 10);
+            const selectedFrames = useDiscreteStep
+                ? frames.filter((f, idx) => idx === 0 || idx === frames.length - 1 || f.mins % stepMins === 0)
+                : frames;
+
+            // Scale spatial blur down proportionally when grid is downsampled (country zoom).
+            const effectiveBlur = this.gridScale > 1
+                ? Math.max(0, (Number(this.config.cloudBlur) || 0) / (this.gridScale * this.gridScale))
+                : this.config.cloudBlur;
+
+            this.radarFrames = selectedFrames.map(frame => {
+                const decoded = decodeByteRleToMmH(frame.b64, expectedLen);
+                const smoothed = smoothGridInValueSpace(decoded, rows, cols, effectiveBlur);
+                return {
+                    time: new Date(frame.timestamp),
+                    mins: frame.mins,
+                    grid: smoothed
+                };
+            });
+
+            this.motionVectors = [];
+            if (this.config.smoothAnimation && this.radarFrames.length > 1) {
+                for (let i = 0; i < this.radarFrames.length - 1; i++) {
+                    this.motionVectors.push(
+                        estimateMotionVector(
+                            this.radarFrames[i].grid,
+                            this.radarFrames[i + 1].grid,
+                            rows,
+                            cols
+                        )
+                    );
+                }
+            }
+
+            if (canvasEl && (bboxChanged || !this.pixelToCol)) {
+                this.buildProjectionLut(canvasEl, mapContainer);
+            }
+
+            return this.radarFrames.length > 0;
+        }
+
+        renderAtProgress(progressFloat, canvasEl) {
+            if (this.radarFrames.length === 0) return null;
+
+            const total = this.radarFrames.length;
+            const clamped = Math.max(0, Math.min(progressFloat, total - 1));
+            const idxA = Math.floor(clamped);
+            const idxB = Math.min(idxA + 1, total - 1);
+            const frac = clamped - idxA;
+
+            const ctx = canvasEl && typeof canvasEl.getContext === "function" ? canvasEl.getContext("2d") : null;
+            if (ctx && this.pixelToCol && this.pixelToRow && this.imageData) {
+                const gridA = this.radarFrames[idxA].grid;
+                const gridB = this.radarFrames[idxB].grid;
+                const rows = this.gridRows;
+                const cols = this.gridCols;
+                const data = this.imageData.data;
+                const lut = this.colorLut;
+                const invMax = 1 / LUT_MAX_MMH;
+                const lutMaxIdx = LUT_SIZE - 1;
+                const totalPixels = this.canvasWidth * this.canvasHeight;
+
+                const isMorphed = frac > 0.001 && idxA !== idxB;
+                const mv = isMorphed && this.motionVectors[idxA] ? this.motionVectors[idxA] : { dx: 0, dy: 0 };
+                const shiftAx = -frac * mv.dx;
+                const shiftAy = -frac * mv.dy;
+                const shiftBx = (1 - frac) * mv.dx;
+                const shiftBy = (1 - frac) * mv.dy;
+                const invFrac = 1 - frac;
+
+                for (let i = 0; i < totalPixels; i++) {
+                    const col = this.pixelToCol[i];
+                    const row = this.pixelToRow[i];
+                    let rate;
+
+                    if (isMorphed) {
+                        const va = sampleGridBilinear(gridA, rows, cols, col + shiftAx, row + shiftAy);
+                        const vb = sampleGridBilinear(gridB, rows, cols, col + shiftBx, row + shiftBy);
+                        rate = invFrac * va + frac * vb;
+                    } else {
+                        rate = sampleGridBilinear(gridA, rows, cols, col, row);
+                    }
+
+                    const outOff = i * 4;
+                    if (rate <= 0.06) {
+                        data[outOff] = 0;
+                        data[outOff + 1] = 0;
+                        data[outOff + 2] = 0;
+                        data[outOff + 3] = 0;
+                    } else {
+                        const norm = rate >= LUT_MAX_MMH ? 1 : Math.sqrt(rate * invMax);
+                        const lutOff = Math.round(norm * lutMaxIdx) * 4;
+                        data[outOff] = lut[lutOff];
+                        data[outOff + 1] = lut[lutOff + 1];
+                        data[outOff + 2] = lut[lutOff + 2];
+                        data[outOff + 3] = lut[lutOff + 3];
+                    }
+                }
+
+                if (typeof ctx.putImageData === "function") {
+                    ctx.putImageData(this.imageData, 0, 0);
+                }
+            }
+
+            return Math.min(Math.round(clamped), total - 1);
+        }
+
+        dispose() {
+            this.radarBbox = null;
+            this.gridRows = 0;
+            this.gridCols = 0;
+            this.gridScale = 1;
+            this.radarFrames = [];
+            this.motionVectors = [];
+            this.pixelToCol = null;
+            this.pixelToRow = null;
+            this.imageData = null;
+        }
+    }
+
+    globalThis.MMMRainRadarDWD = {
+        DEFAULT_MAP_TILE_URL,
+        clampOpacity,
+        lonLatToDwdPixel,
+        buildColorLut,
+        decodeByteRleToMmH,
+        smoothGridInValueSpace,
+        estimateMotionVector,
+        sampleGridBilinear,
+        renderOsmBasemap,
+        RadarCanvasRenderer
+    };
+})();

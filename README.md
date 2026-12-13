@@ -3,7 +3,7 @@ This module has been developed mostly by vibe coding with an AI as I am not a re
 
 A smart Rain & Snow Radar module for [MagicMirror²](https://github.com/MagicMirrorOrg/MagicMirror) using data from GERMAN weather service (DWD). Hence it is only working for areas in Germany!
 
-It displays animated radar data (past and forecast) from the official **Deutscher Wetterdienst (DWD)** on an OpenLayers map. 
+It displays smooth, animated radar data (past and forecast) from the official **Deutscher Wetterdienst (DWD)** on a lightweight native dark map — **zero external CDN libraries, zero `npm install` required**.
 
 To keep your mirror clean, the module acts smartly: It stays completely hidden during sunny weather and only pops up if rain, snow, sleet, or hail is expected at your location within your configured timeframe.
 
@@ -14,7 +14,9 @@ To keep your mirror clean, the module acts smartly: It stays completely hidden d
 * **Precipitation Detection:** Automatically determines whether to expect rain, snow, sleet, or hail via Bright Sky `/weather` (only queried when precipitation is actually detected).
 * **Official Data:** Uses official DWD RV radar data (up to 2 hours past and 2 hours nowcast in 5-minute resolution) via Bright Sky `/radar`.
 * **Automatic Localization:** Supports MagicMirror²'s built-in translation system (`en` and `de` included) automatically matching your mirror's language, with an optional per-module `language` override (`"auto"`, `"de"`, `"en"`) and optional per-label text overrides.
-* **Mirror-Ready Display:** Includes a subtle timeline progress bar with a `NOW` marker right at the top edge above the timestamp (can be turned off via `showTimeline: false`), configurable pause at the end of the loop, and opacity/tile fine-tuning for two-way mirrors.
+* **Zero External Libraries & Zero CDN:** Built-in lightweight OSM slippy-tile basemap and modular `radarRenderer.js` — no OpenLayers, no external CDN, no `npm install` required.
+* **Multi-Instance Ready:** Supports multiple independent radar instances on the same mirror (e.g., home + workplace) with isolated state, timers, and DOM.
+* **Mirror-Ready Display:** Includes a subtle timeline progress bar with a `NOW` marker right at the top edge above the timestamp (can be turned off via `showTimeline: false`), VSync-synced `requestAnimationFrame` playback, configurable pause at the end of the loop, and opacity/tile fine-tuning for two-way mirrors.
 * **Resource Friendly:** Automatically pauses animations and background updates when hidden or suspended (e.g., in page carousels), and cleans up map resources when not needed.
 
   
@@ -162,12 +164,12 @@ Labels are translated automatically via `translations/de.json` and `translations
 
 ## Zoom Levels Reference
 
-OpenLayers uses a logarithmic scale for zoom levels. Depending on your preference, set zoomLevel to:
+Web Mercator uses a logarithmic scale for zoom levels (wide country zooms `4–6` automatically cover Germany via downsampled Bright Sky radar boxes):
     4 - 6: Country level (e.g., all of Germany).
     7 - 8: State level (Good to see incoming fronts from afar).
     9 - 10: Regional level (Best balance between overview and detail. Recommended).
     11 - 13: City/District level (You can see parts of your city).
-    14+: Street level (Not recommended, as radar pixels will become too large).
+    14+: Street level (Not recommended, as radar cells are 1×1 km).
 
 ## Credits & Attribution
 
@@ -176,7 +178,6 @@ This module relies on several amazing open data sources and open-source projects
 * **Weather & Radar Data:** Deutscher Wetterdienst (DWD). Data provided under the [Datenlizenz Deutschland – Namensnennung – Version 2.0 (`dl-de/by-2-0`)](https://www.govdata.de/dl-de/by-2-0) (raw 1×1 km RV precipitation grids are spatially interpolated, advected, and color-mapped on Canvas for smooth mirror display).
 * **API Endpoint:** Weather & 5-minute radar queries are powered by the open-source [Bright Sky API](https://brightsky.dev/) (MIT License), serving official DWD Open Data.
 * **Base Map:** Map tiles by [FOSSGIS e.V.](https://www.fossgis.de/) ([CC-BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/)), map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) ([ODbL](https://opendatacommons.org/licenses/odbl/)) — [Report a map issue](https://www.openstreetmap.org/fixthemap). Please respect FOSSGIS fair-use guidelines; you can configure an alternative tile server via `mapTileUrl`.
-* **Map Engine:** Powered by [OpenLayers](https://openlayers.org/) (BSD-2-Clause License).
 
 ## License
 MIT License

@@ -23,8 +23,18 @@ export default defineConfig([
             globals: {
                 ...globals.browser,
                 Module: "readonly",
-                Log: "readonly",
-                ol: "readonly"
+                Log: "readonly"
+            }
+        }
+    },
+
+    {
+        files: ["radarRenderer.js"],
+        languageOptions: {
+            sourceType: "script",
+            globals: {
+                ...globals.browser,
+                Buffer: "readonly"
             }
         }
     },

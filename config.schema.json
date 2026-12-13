@@ -24,9 +24,9 @@
     "zoomLevel": {
       "type": "number",
       "title": "Map Zoom Level",
-      "description": "Initial OpenLayers zoom level (9-10 recommended for regional view).",
+      "description": "Initial Web Mercator map zoom level (9-10 recommended for regional view; 4-6 automatically covers Germany).",
       "minimum": 1,
-      "maximum": 19,
+      "maximum": 18,
       "default": 9
     },
     "updateInterval": {
