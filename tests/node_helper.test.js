@@ -663,6 +663,7 @@ describe("node_helper.js", () => {
         // 1st failure logs ERROR immediately; 2nd & 3rd immediate failures are throttled (not logged as ERROR)
         // RADAR_ERROR notification is emitted starting from the 3rd consecutive failure with typed error code
         notifications.length = 0;
+        state.lastShown = true;
         global.fetch = async () => ({ ok: false, status: 502 });
         await helper.checkWeather("solo_inst");
         await helper.checkWeather("solo_inst");
@@ -673,6 +674,7 @@ describe("node_helper.js", () => {
         assert.equal(radarErrors[0].payload.code, "API_HTTP");
         assert.equal(radarErrors[0].payload.status, 502);
         assert.equal(radarErrors[0].payload.isStale, true);
+        assert.equal(state.lastShown, false, "Stale outage with alwaysVisible:false should reset lastShown so retries use lightweight probe");
 
         const errorLogsAfter3 = logs.filter(([lvl]) => lvl === "ERROR");
         assert.equal(errorLogsAfter3.length, 1);

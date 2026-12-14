@@ -830,6 +830,7 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
             isStale: false
         });
         assert.equal(mod.showRadar, true);
+        assert.ok(mod.domRefs.wrapper.classList.contains("has-error"));
         const inlineWarn = mod.domRefs.time.children.find(c => c.className === "rainradar-error-inline");
         assert.ok(inlineWarn && inlineWarn.textContent.includes("Keine Netzwerkverbindung"));
 

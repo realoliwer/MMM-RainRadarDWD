@@ -316,6 +316,7 @@
             if (hasChart) wrapper.classList.add("has-rain-chart");
             if (this.config.showTimeline) wrapper.classList.add("has-timeline");
             if (hasCountdown) wrapper.classList.add("has-countdown");
+            if (this.radarError && this.config.showErrorStatus) wrapper.classList.add("has-error");
 
             const mapStage = document.createElement("div");
             mapStage.className = "rainradar-map-stage";
@@ -672,6 +673,9 @@
                         this.destroyMap();
                         this.updateDom(300);
                     } else {
+                        if (this.domRefs.wrapper) {
+                            this.domRefs.wrapper.classList.add("has-error");
+                        }
                         const frames = this.renderer ? this.renderer.radarFrames : [];
                         if (frames.length > 0) {
                             const idx = Math.min(Math.round(this.animProgress), frames.length - 1);
@@ -722,6 +726,7 @@
                 } else {
                     if (this.domRefs.wrapper) {
                         this.domRefs.wrapper.classList.toggle("has-countdown", Boolean(this.config.showCountdown && this.rainSummary));
+                        this.domRefs.wrapper.classList.remove("has-error");
                     }
                     this.updateRainChart();
                     if (!this.isSuspended) {

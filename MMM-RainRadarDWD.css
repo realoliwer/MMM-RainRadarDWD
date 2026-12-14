@@ -192,6 +192,14 @@
     top: 58px;
 }
 
+.rainradar-wrapper.has-error .legend-pos-top {
+    top: 62px;
+}
+
+.rainradar-wrapper.has-countdown.has-error .legend-pos-top {
+    top: 76px;
+}
+
 /* --- Docked Outside Footer (Sparkline + Compact Bottom Legend) --- */
 .rainradar-footer {
     flex-shrink: 0;

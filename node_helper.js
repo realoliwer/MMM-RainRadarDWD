@@ -199,6 +199,9 @@ module.exports = NodeHelper.create({
 
         if (state.consecutiveFailures >= ERROR_DISPLAY_AFTER_FAILURES) {
             const isStale = !state.lastSuccessMs || (now - state.lastSuccessMs >= STALE_HIDE_AFTER_MS);
+            if (!state.config?.alwaysVisible && isStale && state.lastShown) {
+                state.lastShown = false;
+            }
             this.sendSocketNotification("RADAR_ERROR", {
                 instanceId: state.instanceId,
                 code: errorInfo.code || "UNKNOWN",

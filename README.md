@@ -1,5 +1,5 @@
 # MMM-RainRadarDWD
-This module has been developed mostly by vibe coding with an AI as I am not a real developer. If you want to take over the module and maintaine the code, please feel free to contact me. I just wanted to get a solution for myself and happy to share the result for now =)
+This module has been developed mostly by vibe coding with an AI as I am not a real developer. If you want to take over the module and maintain the code, please feel free to contact me. I just wanted to get a solution for myself and happy to share the result for now =)
 
 A smart Rain & Snow Radar module for [MagicMirror²](https://github.com/MagicMirrorOrg/MagicMirror) using data from GERMAN weather service (DWD). Hence it is only working for areas in Germany!
 
@@ -17,7 +17,7 @@ To keep your mirror clean, the module acts smartly: It stays completely hidden d
 * **Zero External Libraries & Zero CDN:** Built-in lightweight OSM slippy-tile basemap and modular `radarRenderer.js` — no OpenLayers, no external CDN, no `npm install` required.
 * **Multi-Instance Ready:** Supports multiple independent radar instances on the same mirror (e.g., home + workplace) with isolated state, timers, and DOM.
 * **Mirror & Dashboard Display:** Supports both an inverted dark mirror map (`darkMode: true`, default) and a bright full-color OSM map for wall dashboards (`darkMode: false`), plus a subtle timeline progress bar with a `NOW` marker at the top edge above the timestamp (`showTimeline`), VSync-synced `requestAnimationFrame` playback, configurable pause at the end of the loop, and opacity/tile fine-tuning.
-* **Resource Friendly:** Automatically pauses animations and background updates when hidden or suspended (e.g., in page carousels), and cleans up map resources when not needed.
+* **Resource Friendly:** Automatically pauses radar animations when hidden or suspended (e.g., in page carousels), uses lightweight single-request probes during dry weather, and cleans up map resources when hidden.
 
   
 ![Demo](rainradar.gif)
@@ -32,30 +32,32 @@ To keep your mirror clean, the module acts smartly: It stays completely hidden d
    ```bash
    git clone https://github.com/realoliwer/MMM-RainRadarDWD.git
    ```
-3. Restart your MagicMirror;e.g. with
+3. Restart your MagicMirror, e.g. with:
    ```bash
-   pm2 restart MagicMirror.
+   pm2 restart MagicMirror
    ```
-  No additional npm install is required! 
+   No additional `npm install` is required!
 
 ## Update
 
 To update the module to the latest version, navigate to your module folder and pull the latest changes:
-  1. pull the changes
-   ```Bash
+
+1. Pull the changes:
+   ```bash
    cd ~/MagicMirror/modules/MMM-RainRadarDWD
    git pull
    ```
-  2. restart your mirror
+2. Restart your mirror:
    ```bash
-   pm2 restart MagicMirror.
+   pm2 restart MagicMirror
    ```
+
 ## Configuration
 
-Add the module to your config/config.js file. All parameters are optional and will fall back to defaults if omitted. There are quite a number of configuration options available, but you only need to configure lat and lon for your location to make the module work!
+Add the module to your `config/config.js` file. All parameters are optional and will fall back to defaults if omitted. There are quite a number of configuration options available, but you only need to configure `lat` and `lon` for your location to make the module work!
 
 Basic configuration:
-```
+```javascript
 {
     module: "MMM-RainRadarDWD",
     position: "top_right",
@@ -66,8 +68,8 @@ Basic configuration:
 },
 ```
 
-Configuration with all parameters and short explanation (see also table below)
-```
+Configuration with all parameters and short explanation (see also table below):
+```javascript
 {
     module: "MMM-RainRadarDWD",
     position: "top_right",
@@ -138,7 +140,6 @@ Configuration with all parameters and short explanation (see also table below)
 | `frameStep` | Number | `10` | **Works with `smoothAnimation`:** When `smoothAnimation: false`, sets the discrete minute jumps between displayed frames (minimum `5`, rounded to 5-min steps). When `smoothAnimation: true`, all 5-minute frames are always shown and `frameStep` only scales overall playback speed together with `animationSpeed`. |
 | `animationSpeed`| Number | `2000` | Milliseconds per `frameStep` interval (controls overall playback speed in both smooth and discrete mode). |
 | `loopEndDelay`| Number | `1500` | Extra pause in milliseconds on the last forecast frame before the loop restarts (`0` disables the pause). |
-| `updateInterval`| Number | `600000` | How often (in milliseconds) to check the Bright Sky radar API when hidden. Default is 10 minutes (`600000`); while visible, refreshes automatically at least every 5 minutes. Minimum is 1 minute (`60000`). |
 | `width` | String | `"350px"` | Width of the module container. |
 | `height` | String | `"350px"` | Height of the module container. |
 | `border` | String | `"none"` | CSS border property (e.g., `"2px solid #fff"`). |
@@ -157,6 +158,7 @@ Configuration with all parameters and short explanation (see also table below)
 | `showTimeline`| Boolean | `true` | Show the subtle animation progress bar with a `NOW` marker at the top edge above the timestamp (`false` hides it). |
 | `showErrorStatus`| Boolean | `true` | Show a compact localized status notice (including the reason, e.g. HTTP 502 / timeout / network) if Bright Sky is unreachable for 3+ consecutive checks, or an inline stale-data warning while the map is visible (`false` keeps the module silent during outages). |
 | `language` | String | `"auto"` | Module language. `"auto"` follows your MagicMirror's global `language` setting (automatically falling back to English for unsupported languages); set `"de"` or `"en"` to override it just for this module. |
+| `updateInterval`| Number | `600000` | How often (in milliseconds) to check the Bright Sky radar API when hidden. Default is 10 minutes (`600000`); while visible, refreshes automatically at least every 5 minutes. Minimum is 1 minute (`60000`). |
 | `logLevel` | String | `"ERROR"` | Terminal output verbosity. Choose `"NONE"`, `"ERROR"`, `"INFO"`, or `"DEBUG"`. |
 
 <details>
@@ -171,11 +173,12 @@ Labels are translated automatically via `translations/de.json` and `translations
 ## Zoom Levels Reference
 
 Web Mercator uses a logarithmic scale for zoom levels (wide country zooms `4–6` automatically cover Germany via downsampled Bright Sky radar boxes):
-    4 - 6: Country level (e.g., all of Germany).
-    7 - 8: State level (Good to see incoming fronts from afar).
-    9 - 10: Regional level (Best balance between overview and detail. Recommended).
-    11 - 13: City/District level (You can see parts of your city).
-    14+: Street level (Not recommended, as radar cells are 1×1 km).
+
+* **4 – 6:** Country level (e.g., all of Germany).
+* **7 – 8:** State level (good to see incoming fronts from afar).
+* **9 – 10:** Regional level (best balance between overview and detail — recommended).
+* **11 – 13:** City / District level (you can see parts of your city).
+* **14+:** Street level (not recommended, as radar cells are 1×1 km).
 
 ## Credits & Attribution
 
