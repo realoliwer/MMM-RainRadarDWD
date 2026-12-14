@@ -1,8 +1,9 @@
 /* Container styling to keep the map and docked footer visually clean */
 .rainradar-wrapper {
     position: relative;
-    display: flex;
+    display: inline-flex;
     flex-direction: column;
+    vertical-align: top;
     border-radius: 10px;
     overflow: hidden;
     box-sizing: border-box;

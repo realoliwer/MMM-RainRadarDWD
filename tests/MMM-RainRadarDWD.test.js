@@ -742,6 +742,7 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
 
     it("survives fuzzing with NaN, Infinity, extreme dimensions, and preserves MagicMirror CSS alignment/tile guards", () => {
         const cssSource = fs.readFileSync(path.join(repoRoot, "MMM-RainRadarDWD.css"), "utf8");
+        assert.match(cssSource, /\.rainradar-wrapper[\s\S]*?display:\s*inline-flex;/);
         assert.match(cssSource, /\.rainradar-wrapper[\s\S]*?text-align:\s*left;/);
         assert.match(cssSource, /\.rainradar-tile[\s\S]*?max-width:\s*none;/);
 
