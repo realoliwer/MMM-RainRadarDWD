@@ -532,11 +532,16 @@ describe("node_helper.js", () => {
         assert.equal(helper.instances.size, 20);
         assert.equal(helper.getOrCreateInstance("inst_overflow"), null);
 
-        // 5) Fuzz extreme values on downsampleGrid and computeViewportQuery
+        // 5) Fuzz extreme values on downsampleGrid and computeViewportQuery (never emits NaN bbox)
         for (const v of [undefined, null, NaN, Infinity, -Infinity, 1.5, 999999999999, "abc"]) {
             const ds = helper.downsampleGrid(new Uint16Array(9), 3, 3, v);
             assert.ok(ds.rows >= 1 && ds.cols >= 1);
-            assert.doesNotThrow(() => helper.computeViewportQuery({ lat: v, lon: v, zoomLevel: v, width: v, height: v, rainSearchRadius: v }));
+            const q = helper.computeViewportQuery({ lat: v, lon: v, zoomLevel: v, width: v, height: v, rainSearchRadius: v });
+            if (q.mode === "bbox") {
+                assert.ok(q.bbox.every(Number.isFinite));
+            } else {
+                assert.ok(Number.isFinite(q.distanceMeters));
+            }
         }
     });
 
@@ -704,5 +709,37 @@ describe("node_helper.js", () => {
         // With 2 instances active, instance tag IS shown to disambiguate logs
         configureInstance({ lat: 48.1351, lon: 11.5820, logLevel: "INFO" }, "second_inst");
         assert.equal(helper.formatInstanceTag("solo_inst"), "[solo_inst] ");
+
+        // updateTimer skips polling while retryTimer backoff is active, and stale outage resets updateTimer to hidden interval
+        let intervalFn = null;
+        let lastIntervalDelay = null;
+        const origSetInterval = global.setInterval;
+        const origClearInterval = global.clearInterval;
+        global.setInterval = (fn, delay) => { intervalFn = fn; lastIntervalDelay = delay; return 77; };
+        global.clearInterval = () => {};
+        try {
+            const backoffState = configureInstance({ lat: 53.5511, lon: 9.9937, updateInterval: 600000, alwaysVisible: false, logLevel: "NONE" }, "backoff_inst");
+            backoffState.lastShown = true;
+            helper.scheduleRegularUpdates(backoffState, true);
+            assert.equal(lastIntervalDelay, 300000);
+
+            let checkCalls = 0;
+            const origCheck = helper.checkWeather;
+            helper.checkWeather = () => { checkCalls++; };
+            backoffState.retryTimer = 999;
+            intervalFn();
+            assert.equal(checkCalls, 0, "Regular updateTimer must not bypass active retryTimer backoff");
+            backoffState.retryTimer = null;
+            helper.checkWeather = origCheck;
+
+            // 3 stale failures reset lastShown and restore 10-min hidden polling interval
+            backoffState.consecutiveFailures = 2;
+            helper.logOutageFailure(backoffState, "API 502", { code: "API_HTTP", status: 502 });
+            assert.equal(backoffState.lastShown, false);
+            assert.equal(lastIntervalDelay, 600000);
+        } finally {
+            global.setInterval = origSetInterval;
+            global.clearInterval = origClearInterval;
+        }
     });
 });

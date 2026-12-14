@@ -518,6 +518,13 @@
                 || !Number.isInteger(cols) || cols <= 0 || cols > MAX_GRID_COLS) {
                 return false;
             }
+            const validFrames = frames
+                .slice(0, MAX_GRID_FRAMES)
+                .filter(f => f && Number.isFinite(new Date(f.timestamp).getTime()) && Number.isFinite(Number(f.mins)));
+            if (validFrames.length === 0) {
+                return false;
+            }
+
             const validBbox = isValidDwdBbox(bbox) ? bbox : null;
             const expectedLen = rows * cols;
             const prevBbox = this.radarBbox;
@@ -532,13 +539,6 @@
             this.gridCols = cols;
             this.gridScale = safeScale;
             this.colorLut = buildColorLut(this.config.radarOpacity);
-
-            const validFrames = frames
-                .slice(0, MAX_GRID_FRAMES)
-                .filter(f => f && Number.isFinite(new Date(f.timestamp).getTime()) && Number.isFinite(Number(f.mins)));
-            if (validFrames.length === 0) {
-                return false;
-            }
 
             const useDiscreteStep = !this.config.smoothAnimation;
             const stepMins = Math.max(5, Math.round((Number(this.config.frameStep) || 10) / 5) * 5);

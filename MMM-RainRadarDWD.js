@@ -680,6 +680,8 @@
                         if (frames.length > 0) {
                             const idx = Math.min(Math.round(this.animProgress), frames.length - 1);
                             this.updateTimeOverlay(frames[idx]);
+                        } else if (this.domRefs.time) {
+                            this.domRefs.time.textContent = `⚠ ${this.t("ERROR_NO_DATA")} · ${this.formatErrorReason(nextError)}`;
                         }
                     }
                 } else if (this.domRefs.errorReason) {

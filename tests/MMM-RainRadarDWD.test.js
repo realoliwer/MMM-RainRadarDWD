@@ -711,11 +711,19 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         const markerEl = mod.domRefs.mapStage.children.find(c => c.className === "rainradar-marker");
         assert.equal(markerEl.children[0].className, "fas fa-home");
 
-        // 3) ingestGrid rejects out-of-bounds dimensions and invalid timestamps; corrupt base64 does not throw
+        // 3) ingestGrid rejects out-of-bounds dimensions and invalid timestamps WITHOUT corrupting existing valid grid state
         const renderer = new lib.RadarCanvasRenderer(mod.config);
+        renderer.ingestGrid(
+            { bbox: [303, 542, 305, 544], rows: 3, cols: 3, scale: 1, frames: [{ timestamp: new Date().toISOString(), mins: 0, b64: "AAk=" }] },
+            mod.domRefs.canvas,
+            mod.domRefs.map
+        );
         assert.equal(renderer.ingestGrid({ bbox: [0, 0, 1, 1], rows: -1, cols: 3, frames: [{ timestamp: new Date().toISOString(), mins: 0, b64: "" }] }, mod.domRefs.canvas, mod.domRefs.map), false);
         assert.equal(renderer.ingestGrid({ bbox: [0, 0, 1, 1], rows: 99999, cols: 3, frames: [{ timestamp: new Date().toISOString(), mins: 0, b64: "" }] }, mod.domRefs.canvas, mod.domRefs.map), false);
-        assert.equal(renderer.ingestGrid({ bbox: [0, 0, 2, 2], rows: 3, cols: 3, frames: [{ timestamp: "not-a-date", mins: 0, b64: "" }] }, mod.domRefs.canvas, mod.domRefs.map), false);
+        assert.equal(renderer.ingestGrid({ bbox: [0, 0, 9, 9], rows: 10, cols: 10, frames: [{ timestamp: "not-a-date", mins: 0, b64: "" }] }, mod.domRefs.canvas, mod.domRefs.map), false);
+        assert.equal(renderer.gridRows, 3, "Rejected grid must not overwrite existing valid gridRows");
+        assert.equal(renderer.gridCols, 3, "Rejected grid must not overwrite existing valid gridCols");
+        assert.deepEqual(renderer.radarBbox, [303, 542, 305, 544]);
         assert.doesNotThrow(() => lib.decodeByteRleToMmH("!!!invalid-base64!!!", 9));
     });
 
@@ -845,7 +853,22 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         assert.ok(mod.domRefs.errorBox);
         assert.equal(mod.domRefs.errorReason.textContent, "Keine DWD-Radardaten verfügbar");
 
-        // 6) showErrorStatus: false suppresses RADAR_ERROR completely
+        // 6) Visible radar still in loading state (0 frames) also surfaces RADAR_ERROR in time overlay
+        const { mod: loadingMod } = createModuleHarness("de");
+        loadingMod.config = { logLevel: "NONE", alwaysVisible: true, showErrorStatus: true };
+        loadingMod.start();
+        loadingMod.showRadar = true;
+        loadingMod.updateDom();
+        loadingMod.socketNotificationReceived("RADAR_ERROR", {
+            instanceId: loadingMod.identifier,
+            code: "API_HTTP",
+            status: 500,
+            isStale: true
+        });
+        assert.ok(loadingMod.domRefs.time.textContent.includes("Keine aktuellen Daten"));
+        assert.ok(loadingMod.domRefs.time.textContent.includes("HTTP 500"));
+
+        // 7) showErrorStatus: false suppresses RADAR_ERROR completely
         const { mod: silentMod } = createModuleHarness("en");
         silentMod.config = { logLevel: "NONE", showErrorStatus: false };
         silentMod.start();

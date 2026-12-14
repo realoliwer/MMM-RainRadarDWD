@@ -201,6 +201,7 @@ module.exports = NodeHelper.create({
             const isStale = !state.lastSuccessMs || (now - state.lastSuccessMs >= STALE_HIDE_AFTER_MS);
             if (!state.config?.alwaysVisible && isStale && state.lastShown) {
                 state.lastShown = false;
+                this.scheduleRegularUpdates(state, false);
             }
             this.sendSocketNotification("RADAR_ERROR", {
                 instanceId: state.instanceId,
@@ -282,6 +283,10 @@ module.exports = NodeHelper.create({
         const tag = this.formatInstanceTag(state.instanceId);
         this.log("DEBUG", `${tag}Polling interval set to ${Math.round(interval / 1000)}s (visible=${isVisible}).`, state.config);
         state.updateTimer = setInterval(() => {
+            if (state.retryTimer) {
+                this.log("DEBUG", `${this.formatInstanceTag(state.instanceId)}Skipping regular poll while retry backoff is active.`, state.config);
+                return;
+            }
             this.log("DEBUG", `${this.formatInstanceTag(state.instanceId)}Regular update interval reached.`, state.config);
             this.checkWeather(state.instanceId);
         }, interval);
@@ -291,9 +296,10 @@ module.exports = NodeHelper.create({
      * Calculates the required radar extent (either distance <= 200 km or a wider DWD bbox for country zoom <= 6).
      */
     computeViewportQuery: function(config) {
-        const lat = Number(config.lat) || 53.5511;
-        const lon = Number(config.lon) || 9.9937;
-        const zoom = Math.max(1, Math.min(18, Number(config.zoomLevel) || 9));
+        const lat = parseValidCoordinate(config.lat, -90, 90) ?? 53.5511;
+        const lon = parseValidCoordinate(config.lon, -180, 180) ?? 9.9937;
+        const rawZoom = Number(config.zoomLevel);
+        const zoom = Number.isFinite(rawZoom) ? Math.max(1, Math.min(18, rawZoom)) : 9;
         const widthPx = parsePixelDimension(config.width, 350);
         const heightPx = parsePixelDimension(config.height, 350);
         const radiusKm = Math.max(0, Math.min(Number(config.rainSearchRadius) || 0, MAX_SEARCH_RADIUS_KM));
