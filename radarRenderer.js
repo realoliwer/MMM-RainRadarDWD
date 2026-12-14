@@ -5,8 +5,10 @@
     const MAX_CANVAS_DIM = 240;
     const MAX_CSS_DIM = 4096;
     const MAX_TILES = 100;
-    const MAX_GRID_ROWS = 1200;
-    const MAX_GRID_COLS = 1100;
+    const DWD_GRID_MAX_ROW = 1199;
+    const DWD_GRID_MAX_COL = 1099;
+    const MAX_GRID_ROWS = DWD_GRID_MAX_ROW + 1;
+    const MAX_GRID_COLS = DWD_GRID_MAX_COL + 1;
     const MAX_GRID_FRAMES = 120;
     const LUT_SIZE = 1024;
     const LUT_MAX_MMH = 35;
@@ -668,9 +670,15 @@
         }
     }
 
-    globalThis.MMMRainRadarDWD = {
+    const api = {
         DEFAULT_MAP_TILE_URL,
+        DWD_GRID_MAX_ROW,
+        DWD_GRID_MAX_COL,
+        MAX_GRID_ROWS,
+        MAX_GRID_COLS,
         clampOpacity,
+        parsePixelDimension,
+        isValidDwdBbox,
         sanitizeTileUrlTemplate,
         lonLatToDwdPixel,
         buildColorLut,
@@ -681,4 +689,10 @@
         renderOsmBasemap,
         RadarCanvasRenderer
     };
+
+    if (typeof module === "object" && module.exports) {
+        module.exports = api;
+    } else {
+        globalThis.MMMRainRadarDWD = api;
+    }
 })();

@@ -13,11 +13,32 @@
         return Boolean(obj) && Object.prototype.hasOwnProperty.call(obj, key);
     }
 
+    function el(tag, className, text) {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined && text !== null) node.textContent = text;
+        return node;
+    }
+
     function getMonotonicMs() {
         return typeof performance !== "undefined" && typeof performance.now === "function"
             ? performance.now()
             : Date.now();
     }
+
+    const PRECIP_META = {
+        rain: { expected: ["RAIN_EXPECTED", "textRainExpected"], noun: "PRECIP_RAIN" },
+        snow: { expected: ["SNOW_EXPECTED", "textSnowExpected"], noun: "PRECIP_SNOW" },
+        sleet: { expected: ["SLEET_EXPECTED", "textSleetExpected"], noun: "PRECIP_SLEET" },
+        hail: { expected: ["HAIL_EXPECTED", "textHailExpected"], noun: "PRECIP_HAIL" }
+    };
+    const ERROR_REASON_KEYS = {
+        TIMEOUT: "ERROR_REASON_TIMEOUT",
+        NETWORK: "ERROR_REASON_NETWORK",
+        NO_DATA: "ERROR_REASON_NO_DATA",
+        STALE_DATA: "ERROR_REASON_STALE_DATA",
+        INVALID_RESPONSE: "ERROR_REASON_INVALID"
+    };
 
     const SUPPORTED_TRANSLATIONS = {
         en: "translations/en.json",
@@ -286,8 +307,7 @@
                 this.basemapInitialized = false;
             }
 
-            const wrapper = document.createElement("div");
-            wrapper.className = "rainradar-wrapper";
+            const wrapper = el("div", "rainradar-wrapper");
             wrapper.dataset.instanceId = this.getInstanceId();
             wrapper.style.width = this.config.width;
             wrapper.style.height = this.config.height;
@@ -297,8 +317,7 @@
 
             if (!this.showRadar) {
                 if (this.radarError && this.config.showErrorStatus) {
-                    wrapper.classList.add(this.config.darkMode === false ? "rainradar-light" : "rainradar-dark");
-                    wrapper.classList.add("rainradar-error-mode");
+                    wrapper.classList.add(this.config.darkMode === false ? "rainradar-light" : "rainradar-dark", "rainradar-error-mode");
                     wrapper.style.height = "auto";
                     wrapper.appendChild(this.buildErrorBoxElement());
                     return wrapper;
@@ -309,8 +328,7 @@
 
             const hasChart = Boolean(this.config.showRainChart && this.rainTimeline.length > 0);
             const hasCountdown = Boolean(this.config.showCountdown && this.rainSummary);
-            const legendPos = this.getValidLegendPosition();
-            const hasDockedLegend = Boolean(this.config.showLegend && legendPos === "bottom");
+            const hasDockedLegend = Boolean(this.config.showLegend && this.getValidLegendPosition() === "bottom");
 
             wrapper.classList.add(this.config.darkMode === false ? "rainradar-light" : "rainradar-dark");
             if (hasChart) wrapper.classList.add("has-rain-chart");
@@ -318,67 +336,41 @@
             if (hasCountdown) wrapper.classList.add("has-countdown");
             if (this.radarError && this.config.showErrorStatus) wrapper.classList.add("has-error");
 
-            const mapStage = document.createElement("div");
-            mapStage.className = "rainradar-map-stage";
-            this.domRefs.mapStage = mapStage;
+            const mapStage = el("div", "rainradar-map-stage");
+            const mapEl = el("div", "rainradar-map");
+            const canvasEl = el("canvas", this.config.cloudBlur > 0 ? "rainradar-canvas radar-canvas-soft" : "rainradar-canvas");
+            const timeEl = el("div", "rainradar-time", this.t("LOADING", null, "textLoading"));
+            Object.assign(this.domRefs, { mapStage, map: mapEl, canvas: canvasEl, time: timeEl });
 
-            const mapEl = document.createElement("div");
-            mapEl.className = "rainradar-map";
             mapStage.appendChild(mapEl);
-            this.domRefs.map = mapEl;
-
-            const canvasEl = document.createElement("canvas");
-            canvasEl.className = this.config.cloudBlur > 0 ? "rainradar-canvas radar-canvas-soft" : "rainradar-canvas";
             mapStage.appendChild(canvasEl);
-            this.domRefs.canvas = canvasEl;
-
-            if (this.config.showTimeline) {
-                mapStage.appendChild(this.buildTimelineElement());
-            }
-
-            const timeEl = document.createElement("div");
-            timeEl.className = "rainradar-time";
-            timeEl.textContent = this.t("LOADING", null, "textLoading");
+            if (this.config.showTimeline) mapStage.appendChild(this.buildTimelineElement());
             mapStage.appendChild(timeEl);
-            this.domRefs.time = timeEl;
+            if (this.config.showLegend && !hasDockedLegend) mapStage.appendChild(this.buildLegendElement(false));
 
-            if (this.config.showLegend && !hasDockedLegend) {
-                mapStage.appendChild(this.buildLegendElement(false));
-            }
-
-            const markerEl = document.createElement("div");
-            markerEl.className = "rainradar-marker";
+            const markerEl = el("div", "rainradar-marker");
             markerEl.style.color = this.config.markerColor;
-            const iconEl = document.createElement("i");
             const safeMarkerSymbol = typeof this.config.markerSymbol === "string"
                 && /^[a-z0-9\s-]+$/i.test(this.config.markerSymbol.trim())
                 ? this.config.markerSymbol.trim()
                 : "fa-home";
-            iconEl.className = `fas ${safeMarkerSymbol}`;
-            markerEl.appendChild(iconEl);
+            markerEl.appendChild(el("i", `fas ${safeMarkerSymbol}`));
             mapStage.appendChild(markerEl);
 
-            const attributionEl = document.createElement("div");
-            attributionEl.className = "rainradar-attribution";
+            const attributionEl = el("div", "rainradar-attribution");
             attributionEl.appendChild(document.createTextNode("Radar: DWD · © "));
-            const osmLink = document.createElement("a");
+            const osmLink = el("a", null, "OpenStreetMap");
             osmLink.href = "https://www.openstreetmap.org/copyright";
             osmLink.target = "_blank";
             osmLink.rel = "noopener noreferrer";
-            osmLink.textContent = "OpenStreetMap";
             attributionEl.appendChild(osmLink);
             mapStage.appendChild(attributionEl);
 
             wrapper.appendChild(mapStage);
 
-            const footerEl = document.createElement("div");
-            footerEl.className = "rainradar-footer";
-            if (this.config.showRainChart) {
-                footerEl.appendChild(this.buildRainChartElement());
-            }
-            if (hasDockedLegend) {
-                footerEl.appendChild(this.buildLegendElement(true));
-            }
+            const footerEl = el("div", "rainradar-footer");
+            if (this.config.showRainChart) footerEl.appendChild(this.buildRainChartElement());
+            if (hasDockedLegend) footerEl.appendChild(this.buildLegendElement(true));
             footerEl.style.display = (hasChart || hasDockedLegend) ? "flex" : "none";
             wrapper.appendChild(footerEl);
             this.domRefs.footer = footerEl;
@@ -391,56 +383,26 @@
         },
 
         buildErrorBoxElement: function() {
-            const box = document.createElement("div");
-            box.className = "rainradar-error-box";
+            const box = el("div", "rainradar-error-box");
+            const header = el("div", "rainradar-error-header");
+            const title = el("span", "rainradar-error-title", `${this.t("ERROR_TITLE")}: ${this.t("ERROR_NO_DATA")}`);
+            const reason = el("div", "rainradar-error-reason", this.formatErrorReason(this.radarError));
 
-            const header = document.createElement("div");
-            header.className = "rainradar-error-header";
-
-            const icon = document.createElement("i");
-            icon.className = "fas fa-exclamation-triangle rainradar-error-icon";
-            header.appendChild(icon);
-
-            const title = document.createElement("span");
-            title.className = "rainradar-error-title";
-            title.textContent = `${this.t("ERROR_TITLE")}: ${this.t("ERROR_NO_DATA")}`;
+            header.appendChild(el("i", "fas fa-exclamation-triangle rainradar-error-icon"));
             header.appendChild(title);
-            this.domRefs.errorTitle = title;
-
-            const reason = document.createElement("div");
-            reason.className = "rainradar-error-reason";
-            reason.textContent = this.formatErrorReason(this.radarError);
-            this.domRefs.errorReason = reason;
-
             box.appendChild(header);
             box.appendChild(reason);
-            this.domRefs.errorBox = box;
+            Object.assign(this.domRefs, { errorBox: box, errorTitle: title, errorReason: reason });
             return box;
         },
 
         formatErrorReason: function(errorObj) {
-            if (!errorObj || typeof errorObj !== "object") {
-                return this.t("ERROR_REASON_UNKNOWN");
+            if (!errorObj || typeof errorObj !== "object") return this.t("ERROR_REASON_UNKNOWN");
+            if (errorObj.code === "API_HTTP" && Number.isInteger(errorObj.status)) {
+                return this.t("ERROR_REASON_HTTP", { status: errorObj.status });
             }
-            const status = Number.isInteger(errorObj.status) ? errorObj.status : null;
-            switch (errorObj.code) {
-                case "API_HTTP":
-                    return status !== null
-                        ? this.t("ERROR_REASON_HTTP", { status })
-                        : this.t("ERROR_REASON_UNKNOWN");
-                case "TIMEOUT":
-                    return this.t("ERROR_REASON_TIMEOUT");
-                case "NETWORK":
-                    return this.t("ERROR_REASON_NETWORK");
-                case "NO_DATA":
-                    return this.t("ERROR_REASON_NO_DATA");
-                case "STALE_DATA":
-                    return this.t("ERROR_REASON_STALE_DATA");
-                case "INVALID_RESPONSE":
-                    return this.t("ERROR_REASON_INVALID");
-                default:
-                    return this.t("ERROR_REASON_UNKNOWN");
-            }
+            const key = hasOwn(ERROR_REASON_KEYS, errorObj.code) ? ERROR_REASON_KEYS[errorObj.code] : "ERROR_REASON_UNKNOWN";
+            return this.t(key);
         },
 
         getValidLegendPosition: function() {
@@ -449,60 +411,38 @@
         },
 
         buildLegendElement: function(docked) {
-            const legendEl = document.createElement("div");
+            const lightText = this.t("LIGHT", null, "textLight");
+            const heavyText = this.t("HEAVY", null, "textHeavy");
+            const barEl = el("div", "legend-bar");
 
             if (docked) {
-                legendEl.className = "rainradar-custom-legend legend-docked";
-
-                const lightLabel = document.createElement("span");
-                lightLabel.className = "legend-docked-label";
-                lightLabel.textContent = this.t("LIGHT", null, "textLight");
-                this.domRefs.legendLight = lightLabel;
-
-                const barEl = document.createElement("div");
-                barEl.className = "legend-bar";
-
-                const heavyLabel = document.createElement("span");
-                heavyLabel.className = "legend-docked-label";
-                heavyLabel.textContent = this.t("HEAVY", null, "textHeavy");
-                this.domRefs.legendHeavy = heavyLabel;
-
+                const legendEl = el("div", "rainradar-custom-legend legend-docked");
+                const lightLabel = el("span", "legend-docked-label", lightText);
+                const heavyLabel = el("span", "legend-docked-label", heavyText);
                 legendEl.appendChild(lightLabel);
                 legendEl.appendChild(barEl);
                 legendEl.appendChild(heavyLabel);
-                this.domRefs.legend = legendEl;
+                Object.assign(this.domRefs, { legend: legendEl, legendLight: lightLabel, legendHeavy: heavyLabel });
                 return legendEl;
             }
 
             const pos = this.getValidLegendPosition();
             const orientationClass = (pos === "top" || pos === "bottom") ? "legend-horizontal" : "legend-vertical";
-            legendEl.className = `rainradar-custom-legend ${orientationClass} legend-pos-${pos}`;
+            const legendEl = el("div", `rainradar-custom-legend ${orientationClass} legend-pos-${pos}`);
+            const labelsEl = el("div", "legend-labels");
+            const lightLabel = el("span", null, lightText);
+            const heavyLabel = el("span", null, heavyText);
 
-            const barEl = document.createElement("div");
-            barEl.className = "legend-bar";
-            legendEl.appendChild(barEl);
-
-            const labelsEl = document.createElement("div");
-            labelsEl.className = "legend-labels";
-
-            const lightLabel = document.createElement("span");
-            lightLabel.textContent = this.t("LIGHT", null, "textLight");
-            this.domRefs.legendLight = lightLabel;
             labelsEl.appendChild(lightLabel);
-
-            const heavyLabel = document.createElement("span");
-            heavyLabel.textContent = this.t("HEAVY", null, "textHeavy");
-            this.domRefs.legendHeavy = heavyLabel;
             labelsEl.appendChild(heavyLabel);
-
+            legendEl.appendChild(barEl);
             legendEl.appendChild(labelsEl);
-            this.domRefs.legend = legendEl;
+            Object.assign(this.domRefs, { legend: legendEl, legendLight: lightLabel, legendHeavy: heavyLabel });
             return legendEl;
         },
 
         buildRainChartElement: function() {
-            const container = document.createElement("div");
-            container.className = "rainradar-sparkline";
+            const container = el("div", "rainradar-sparkline");
             this.domRefs.sparkline = container;
             this.populateRainChart(container);
             return container;
@@ -527,19 +467,16 @@
             }
 
             container.style.display = "flex";
-            const barsEl = document.createElement("div");
-            barsEl.className = "sparkline-bars";
+            const barsEl = el("div", "sparkline-bars");
 
             for (const point of this.rainTimeline.slice(0, MAX_SPARKLINE_BARS)) {
                 if (!point || typeof point !== "object") continue;
-                const bar = document.createElement("div");
-                bar.className = "sparkline-bar";
+                const bar = el("div", "sparkline-bar");
                 const rawRate = Number(point.rateMmH);
                 const rate = Number.isFinite(rawRate) && rawRate > 0 ? rawRate : 0;
 
                 if (rate > 0) {
-                    const ratio = Math.min(1, Math.sqrt(rate / 10));
-                    const heightPct = Math.max(15, Math.round(ratio * 100));
+                    const heightPct = Math.max(15, Math.round(Math.min(1, Math.sqrt(rate / 10)) * 100));
                     bar.style.height = `${heightPct}%`;
                     bar.style.backgroundColor = this.getIntensityColor(rate);
                 } else {
@@ -548,19 +485,10 @@
                 barsEl.appendChild(bar);
             }
 
-            const axisEl = document.createElement("div");
-            axisEl.className = "sparkline-axis";
-
-            const startLbl = document.createElement("span");
-            startLbl.textContent = this.t("NOW", null, "textNow");
-            const midLbl = document.createElement("span");
-            midLbl.textContent = "+1h";
-            const endLbl = document.createElement("span");
-            endLbl.textContent = "+2h";
-
-            axisEl.appendChild(startLbl);
-            axisEl.appendChild(midLbl);
-            axisEl.appendChild(endLbl);
+            const axisEl = el("div", "sparkline-axis");
+            axisEl.appendChild(el("span", null, this.t("NOW", null, "textNow")));
+            axisEl.appendChild(el("span", null, "+1h"));
+            axisEl.appendChild(el("span", null, "+2h"));
 
             container.replaceChildren(barsEl, axisEl);
         },
@@ -581,20 +509,12 @@
         },
 
         buildTimelineElement: function() {
-            const track = document.createElement("div");
-            track.className = "rainradar-timeline";
-
-            const progress = document.createElement("div");
-            progress.className = "timeline-progress";
+            const track = el("div", "rainradar-timeline");
+            const progress = el("div", "timeline-progress");
+            const nowMarker = el("div", "timeline-now-marker");
             track.appendChild(progress);
-
-            const nowMarker = document.createElement("div");
-            nowMarker.className = "timeline-now-marker";
             track.appendChild(nowMarker);
-
-            this.domRefs.timeline = track;
-            this.domRefs.timelineProgress = progress;
-            this.domRefs.timelineNow = nowMarker;
+            Object.assign(this.domRefs, { timeline: track, timelineProgress: progress, timelineNow: nowMarker });
             return track;
         },
 
@@ -647,6 +567,22 @@
             }
         },
 
+        resetVisibleRadarState: function() {
+            this.showRadar = false;
+            this.currentPrecipType = null;
+            this.rainSummary = null;
+            this.rainTimeline = [];
+            this.pendingRadarGrid = null;
+            this.clearDomCheckTimer();
+            this.stopAnimation();
+            this.destroyMap();
+        },
+
+        isMapAttached: function() {
+            const mapEl = this.domRefs.map;
+            return Boolean(mapEl && (typeof mapEl.isConnected === "boolean" ? mapEl.isConnected : true));
+        },
+
         socketNotificationReceived: function(notification, payload) {
             if (!payload || typeof payload !== "object") return;
             if (payload.instanceId && payload.instanceId !== this.getInstanceId()) return;
@@ -663,14 +599,7 @@
 
                 if (this.showRadar) {
                     if (!this.config.alwaysVisible && nextError.isStale) {
-                        this.showRadar = false;
-                        this.currentPrecipType = null;
-                        this.rainSummary = null;
-                        this.rainTimeline = [];
-                        this.pendingRadarGrid = null;
-                        this.clearDomCheckTimer();
-                        this.stopAnimation();
-                        this.destroyMap();
+                        this.resetVisibleRadarState();
                         this.updateDom(300);
                     } else {
                         if (this.domRefs.wrapper) {
@@ -722,31 +651,18 @@
 
                 if (wasHidden) {
                     this.updateDom(0);
-                    if (!this.isSuspended) {
-                        this.waitForMapContainer();
-                    }
+                    if (!this.isSuspended) this.waitForMapContainer();
                 } else {
                     if (this.domRefs.wrapper) {
                         this.domRefs.wrapper.classList.toggle("has-countdown", Boolean(this.config.showCountdown && this.rainSummary));
                         this.domRefs.wrapper.classList.remove("has-error");
                     }
                     this.updateRainChart();
-                    if (!this.isSuspended) {
-                        this.applyRadarUpdate();
-                    }
+                    if (!this.isSuspended) this.applyRadarUpdate();
                 }
             } else {
-                if (!this.showRadar && !wasShowingError) {
-                    return;
-                }
-                this.showRadar = false;
-                this.currentPrecipType = null;
-                this.rainSummary = null;
-                this.rainTimeline = [];
-                this.pendingRadarGrid = null;
-                this.clearDomCheckTimer();
-                this.stopAnimation();
-                this.destroyMap();
+                if (!this.showRadar && !wasShowingError) return;
+                this.resetVisibleRadarState();
                 this.updateDom(500);
             }
         },
@@ -861,9 +777,7 @@
                     return;
                 }
 
-                const mapEl = this.domRefs.map;
-                const isAttached = mapEl && (typeof mapEl.isConnected === "boolean" ? mapEl.isConnected : true);
-                if (isAttached) {
+                if (this.isMapAttached()) {
                     this.clearDomCheckTimer();
                     this.updateRainChart();
                     this.applyRadarUpdate();
@@ -896,9 +810,7 @@
             this.log("DEBUG", "Module resumed. Restarting radar animation.");
             if (!this.showRadar) return;
 
-            const mapEl = this.domRefs.map;
-            const isAttached = mapEl && (typeof mapEl.isConnected === "boolean" ? mapEl.isConnected : true);
-            if (!this.basemapInitialized && !isAttached) {
+            if (!this.basemapInitialized && !this.isMapAttached()) {
                 this.waitForMapContainer();
             } else {
                 this.applyRadarUpdate();
@@ -935,28 +847,13 @@
 
         getExpectedPrecipText: function() {
             if (!this.currentPrecipType) return "";
-
-            const keyMap = {
-                rain: ["RAIN_EXPECTED", "textRainExpected"],
-                snow: ["SNOW_EXPECTED", "textSnowExpected"],
-                sleet: ["SLEET_EXPECTED", "textSleetExpected"],
-                hail: ["HAIL_EXPECTED", "textHailExpected"]
-            };
-            const [transKey, overrideKey] = hasOwn(keyMap, this.currentPrecipType)
-                ? keyMap[this.currentPrecipType]
-                : keyMap.rain;
-            return this.t(transKey, null, overrideKey);
+            const meta = hasOwn(PRECIP_META, this.currentPrecipType) ? PRECIP_META[this.currentPrecipType] : PRECIP_META.rain;
+            return this.t(meta.expected[0], null, meta.expected[1]);
         },
 
         getPrecipNoun: function() {
-            const keyMap = {
-                rain: "PRECIP_RAIN",
-                snow: "PRECIP_SNOW",
-                sleet: "PRECIP_SLEET",
-                hail: "PRECIP_HAIL"
-            };
-            const transKey = hasOwn(keyMap, this.currentPrecipType) ? keyMap[this.currentPrecipType] : "PRECIP_RAIN";
-            return this.t(transKey);
+            const meta = hasOwn(PRECIP_META, this.currentPrecipType) ? PRECIP_META[this.currentPrecipType] : PRECIP_META.rain;
+            return this.t(meta.noun);
         },
 
         formatCountdownText: function() {
@@ -1007,29 +904,16 @@
             const hours = String(item.time.getHours()).padStart(2, "0");
             const minutes = String(item.time.getMinutes()).padStart(2, "0");
 
-            const frameRow = document.createElement("div");
-            frameRow.className = "rainradar-time-row";
-
-            const tagSpan = document.createElement("span");
-            tagSpan.className = "rainradar-tag";
+            const frameRow = el("div", "rainradar-time-row");
+            const tagSpan = el("span", "rainradar-tag", tag);
             tagSpan.style.color = tagColor;
-            tagSpan.textContent = tag;
-
             frameRow.appendChild(tagSpan);
             frameRow.appendChild(document.createTextNode(` ${minDisplay} ${this.t("MIN")} (${hours}:${minutes})`));
 
             const rows = [frameRow];
-            if (countdownText) {
-                const countdownRow = document.createElement("div");
-                countdownRow.className = "rainradar-countdown";
-                countdownRow.textContent = countdownText;
-                rows.push(countdownRow);
-            }
+            if (countdownText) rows.push(el("div", "rainradar-countdown", countdownText));
             if (this.radarError && this.config.showErrorStatus) {
-                const errorRow = document.createElement("div");
-                errorRow.className = "rainradar-error-inline";
-                errorRow.textContent = `⚠ ${this.t("ERROR_STALE")} · ${this.formatErrorReason(this.radarError)}`;
-                rows.push(errorRow);
+                rows.push(el("div", "rainradar-error-inline", `⚠ ${this.t("ERROR_STALE")} · ${this.formatErrorReason(this.radarError)}`));
             }
             timeEl.replaceChildren(...rows);
         },

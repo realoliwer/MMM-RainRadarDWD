@@ -31,8 +31,8 @@ function createFakeEl(tag, putImageCalls) {
         clientHeight: 280,
         isConnected: true,
         classList: {
-            add: (c) => classes.add(c),
-            remove: (c) => classes.delete(c),
+            add: (...cs) => cs.forEach(c => classes.add(c)),
+            remove: (...cs) => cs.forEach(c => classes.delete(c)),
             contains: (c) => classes.has(c),
             toggle: (c, force) => (force ? classes.add(c) : classes.delete(c))
         },

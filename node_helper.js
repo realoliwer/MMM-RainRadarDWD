@@ -2,6 +2,15 @@ const zlib = require("node:zlib");
 const NodeHelper = require("node_helper");
 const Log = require("logger");
 const { version: MODULE_VERSION } = require("./package.json");
+const {
+    DWD_GRID_MAX_ROW,
+    DWD_GRID_MAX_COL,
+    MAX_GRID_ROWS: MAX_DWD_ROWS,
+    MAX_GRID_COLS: MAX_DWD_COLS,
+    lonLatToDwdPixel,
+    parsePixelDimension,
+    isValidDwdBbox
+} = require("./radarRenderer.js");
 
 const LOG_LEVELS = { NONE: 0, ERROR: 1, INFO: 2, DEBUG: 3 };
 const BRIGHTSKY_RADAR_URL = "https://api.brightsky.dev/radar";
@@ -26,90 +35,32 @@ const MAX_INSTANCES = 20;
 const MAX_RADAR_FRAMES = 120;
 const MAX_RADAR_RESPONSE_BYTES = 10 * 1024 * 1024;
 const MAX_WEATHER_RESPONSE_BYTES = 1 * 1024 * 1024;
-const DWD_GRID_MAX_ROW = 1199;
-const DWD_GRID_MAX_COL = 1099;
-const MAX_DWD_ROWS = DWD_GRID_MAX_ROW + 1;
-const MAX_DWD_COLS = DWD_GRID_MAX_COL + 1;
 const VALID_PRECIP_CONDITIONS = new Set(["rain", "snow", "sleet", "hail"]);
 
-// Exact DWD RADOLAN / RV Polar-Stereographic constants for wide-zoom bbox computation
-const DWD_A = 6378137.0;
-const DWD_B = 6356752.3142451802;
-const DWD_E = Math.sqrt(1 - (DWD_B * DWD_B) / (DWD_A * DWD_A));
-const DWD_LON0 = (10 * Math.PI) / 180;
-const DWD_LAT_TS = (60 * Math.PI) / 180;
-const DWD_X0 = 543196.83521776402;
-const DWD_Y0 = 3622588.8619310018;
-const DWD_MC = Math.cos(DWD_LAT_TS) / Math.sqrt(1 - DWD_E * DWD_E * (Math.sin(DWD_LAT_TS) ** 2));
-const DWD_TC = calcStereoT(DWD_LAT_TS);
-
-function calcStereoT(phi) {
-    const eSin = DWD_E * Math.sin(phi);
-    return Math.tan(Math.PI / 4 - phi / 2) / Math.pow((1 - eSin) / (1 + eSin), DWD_E / 2);
-}
-
-function lonLatToDwdPixel(lonDeg, latDeg) {
-    const phi = (latDeg * Math.PI) / 180;
-    const lam = (lonDeg * Math.PI) / 180;
-    const rho = (DWD_A * DWD_MC * calcStereoT(phi)) / DWD_TC;
-    const col = (rho * Math.sin(lam - DWD_LON0) + DWD_X0) / 1000;
-    const row = (rho * Math.cos(lam - DWD_LON0) - DWD_Y0) / 1000;
-    return { col, row };
-}
-
 function parseValidCoordinate(value, min, max) {
-    if (value === null || value === undefined || typeof value === "boolean") {
-        return null;
-    }
-    if (typeof value === "string" && value.trim() === "") {
-        return null;
-    }
+    if (value === null || value === undefined || typeof value === "boolean") return null;
+    if (typeof value === "string" && value.trim() === "") return null;
     const num = Number(value);
-    if (!Number.isFinite(num) || num < min || num > max) {
-        return null;
-    }
-    return num;
-}
-
-function parsePixelDimension(value, fallback = 350) {
-    if (typeof value === "number" && Number.isFinite(value) && value > 0) {
-        return Math.min(value, 4096);
-    }
-    if (typeof value === "string") {
-        const match = value.trim().match(/^(\d+(?:\.\d+)?)\s*px$/i);
-        if (match) {
-            const parsed = Number(match[1]);
-            if (Number.isFinite(parsed) && parsed > 0) return Math.min(parsed, 4096);
-        }
-    }
-    return fallback;
-}
-
-function isValidDwdBbox(bbox) {
-    if (!Array.isArray(bbox) || bbox.length !== 4 || !bbox.every(Number.isFinite)) {
-        return false;
-    }
-    const [top, left, bottom, right] = bbox;
-    return top >= 0 && left >= 0 && bottom >= top && right >= left
-        && bottom <= DWD_GRID_MAX_ROW && right <= DWD_GRID_MAX_COL;
+    return Number.isFinite(num) && num >= min && num <= max ? num : null;
 }
 
 function classifyError(error) {
     const msg = typeof error?.message === "string" ? error.message : "";
     const httpMatch = msg.match(/status (\d{3})/);
-    if (httpMatch) {
-        return { code: "API_HTTP", status: Number(httpMatch[1]) };
-    }
-    if (error?.name === "TimeoutError" || /timeout|aborted/i.test(msg)) {
-        return { code: "TIMEOUT", status: null };
-    }
-    if (/fetch failed|enotfound|econnrefused|econnreset|etimedout|network/i.test(msg)) {
-        return { code: "NETWORK", status: null };
-    }
-    if (/content-type|size limit|invalid json/i.test(msg)) {
-        return { code: "INVALID_RESPONSE", status: null };
-    }
+    if (httpMatch) return { code: "API_HTTP", status: Number(httpMatch[1]) };
+    if (error?.name === "TimeoutError" || /timeout|aborted/i.test(msg)) return { code: "TIMEOUT", status: null };
+    if (/fetch failed|enotfound|econnrefused|econnreset|etimedout|network/i.test(msg)) return { code: "NETWORK", status: null };
+    if (/content-type|size limit|invalid json/i.test(msg)) return { code: "INVALID_RESPONSE", status: null };
     return { code: "UNKNOWN", status: null };
+}
+
+function resetInstanceCounters(state) {
+    state.retryAttempts = 0;
+    state.consecutiveFailures = 0;
+    state.lastErrorLogMs = 0;
+    state.lastSuccessMs = 0;
+    state.lastShown = false;
+    state.hasCheckedOnce = false;
 }
 
 module.exports = NodeHelper.create({
@@ -120,11 +71,7 @@ module.exports = NodeHelper.create({
     stop: function() {
         for (const state of this.instances.values()) {
             this.clearInstanceTimers(state);
-            state.retryAttempts = 0;
-            state.consecutiveFailures = 0;
-            state.lastErrorLogMs = 0;
-            state.lastSuccessMs = 0;
-            state.lastShown = false;
+            resetInstanceCounters(state);
         }
         this.instances.clear();
     },
@@ -243,12 +190,7 @@ module.exports = NodeHelper.create({
             if (!state) return;
             state.config = payload;
             state.configVersion = (state.configVersion || 0) + 1;
-            state.retryAttempts = 0;
-            state.consecutiveFailures = 0;
-            state.lastErrorLogMs = 0;
-            state.lastSuccessMs = 0;
-            state.lastShown = false;
-            state.hasCheckedOnce = false;
+            resetInstanceCounters(state);
             const {
                 lat,
                 lon,
@@ -893,29 +835,24 @@ module.exports = NodeHelper.create({
             const forecastHorizon = Math.max(clampedShowWithin, SPARKLINE_HORIZON_MINUTES, clampedFuture);
             const fullStartMs = Math.min(baseNowMs - clampedPast * 60000, nowMs - RADAR_SLOT_MINUTES * 60000);
 
+            const fetchFull = async () => {
+                const startIso = new Date(fullStartMs).toISOString();
+                const endIso = new Date(nowMs + forecastHorizon * 60000).toISOString();
+                const data = await this.fetchRadarData(parsedLat, parsedLon, viewportQuery, startIso, endIso, config);
+                return { data, analysis: this.analyzeRadarFrames(data, nowMs, clampedShowWithin, minPrecipitation, clampedSearchRadius) };
+            };
+
             let radarData;
             let analysis;
 
             if (alwaysVisible || state.lastShown) {
-                const startIso = new Date(fullStartMs).toISOString();
-                const endIso = new Date(nowMs + forecastHorizon * 60000).toISOString();
-                radarData = await this.fetchRadarData(parsedLat, parsedLon, viewportQuery, startIso, endIso, config);
-                analysis = this.analyzeRadarFrames(radarData, nowMs, clampedShowWithin, minPrecipitation, clampedSearchRadius);
+                ({ data: radarData, analysis } = await fetchFull());
             } else {
                 const startIso = new Date(nowMs - RADAR_SLOT_MINUTES * 60000).toISOString();
                 const endIso = new Date(nowMs + Math.max(clampedShowWithin, SPARKLINE_HORIZON_MINUTES) * 60000).toISOString();
-                const probeQuery = { mode: "distance", distanceMeters: detectDistanceMeters };
-                const probeData = await this.fetchRadarData(parsedLat, parsedLon, probeQuery, startIso, endIso, config);
+                const probeData = await this.fetchRadarData(parsedLat, parsedLon, { mode: "distance", distanceMeters: detectDistanceMeters }, startIso, endIso, config);
                 analysis = this.analyzeRadarFrames(probeData, nowMs, clampedShowWithin, minPrecipitation, clampedSearchRadius);
-
-                if (analysis.hasPrecipitation) {
-                    const fullStartIso = new Date(fullStartMs).toISOString();
-                    const fullEndIso = new Date(nowMs + forecastHorizon * 60000).toISOString();
-                    radarData = await this.fetchRadarData(parsedLat, parsedLon, viewportQuery, fullStartIso, fullEndIso, config);
-                    analysis = this.analyzeRadarFrames(radarData, nowMs, clampedShowWithin, minPrecipitation, clampedSearchRadius);
-                } else {
-                    radarData = probeData;
-                }
+                ({ data: radarData, analysis } = analysis.hasPrecipitation ? await fetchFull() : { data: probeData, analysis });
             }
 
             if (!isCurrentRun()) {

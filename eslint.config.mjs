@@ -34,7 +34,8 @@ export default defineConfig([
             sourceType: "script",
             globals: {
                 ...globals.browser,
-                Buffer: "readonly"
+                Buffer: "readonly",
+                module: "readonly"
             }
         }
     },
