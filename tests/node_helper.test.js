@@ -168,6 +168,18 @@ describe("node_helper.js", () => {
         assert.equal(country.bbox.length, 4);
         assert.ok(country.bbox[2] - country.bbox[0] > 400);
 
+        // Wide country zoom from Hamburg or Munich covers all of Germany without cutting off North/South at 450 km
+        const hamburgWide = helper.computeViewportQuery({
+            lat: 53.5511, lon: 9.9937, zoomLevel: 5, width: "350px", height: "350px", rainSearchRadius: 0
+        });
+        assert.equal(hamburgWide.mode, "bbox");
+        assert.ok(hamburgWide.bbox[2] >= 950, `Expected southern Germany covered (got bottom=${hamburgWide.bbox[2]})`);
+        const munichWide = helper.computeViewportQuery({
+            lat: 48.1351, lon: 11.5820, zoomLevel: 5, width: "350px", height: "350px", rainSearchRadius: 0
+        });
+        assert.equal(munichWide.mode, "bbox");
+        assert.ok(munichWide.bbox[0] <= 200, `Expected northern Germany covered (got top=${munichWide.bbox[0]})`);
+
         // Clamps zoomLevel to [1, 18] and falls back to 350px for non-px relative dimensions
         const zOver = helper.computeViewportQuery({ lat: 53.5511, lon: 9.9937, zoomLevel: 25, width: "25rem", height: "100%" });
         const zMax = helper.computeViewportQuery({ lat: 53.5511, lon: 9.9937, zoomLevel: 18, width: "350px", height: "350px" });
@@ -684,6 +696,24 @@ describe("node_helper.js", () => {
         const errorLogsAfter3 = logs.filter(([lvl]) => lvl === "ERROR");
         assert.equal(errorLogsAfter3.length, 1);
         assert.ok(!errorLogsAfter3[0][1].includes("[solo_inst]"), "Single instance should omit redundant instance tag");
+        assert.ok(logs.some(([lvl, msg]) => lvl === "INFO" && msg.includes("Showing outage status notice")));
+        assert.ok(logs.some(([lvl, msg]) => lvl === "INFO" && msg.includes("Hiding stale radar map")));
+
+        // Malformed JSON / SyntaxError classifies as INVALID_RESPONSE (not UNKNOWN)
+        const jsonErrState = configureInstance({ lat: 53.5511, lon: 9.9937, logLevel: "NONE" }, "json_err");
+        jsonErrState.consecutiveFailures = 2;
+        global.fetch = async () => ({
+            ok: true,
+            headers: new Headers({ "content-type": "application/json" }),
+            json: async () => { throw new SyntaxError("Unexpected end of JSON input"); }
+        });
+        notifications.length = 0;
+        await helper.checkWeather("json_err");
+        const jsonErrNotif = notifications.find(n => n.notification === "RADAR_ERROR");
+        assert.ok(jsonErrNotif);
+        assert.equal(jsonErrNotif.payload.code, "INVALID_RESPONSE");
+        helper.clearInstanceTimers(jsonErrState);
+        helper.instances.delete("json_err");
 
         // After >1 hour elapsed, an hourly ERROR reminder is logged
         state.lastErrorLogMs = Date.now() - (61 * 60 * 1000);

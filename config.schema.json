@@ -32,8 +32,9 @@
     "updateInterval": {
       "type": "integer",
       "title": "Update Interval (ms)",
-      "description": "How often to poll the Bright Sky radar API in milliseconds (minimum 60000 ms).",
+      "description": "How often to poll the Bright Sky radar API in milliseconds (minimum 60000 ms, maximum 86400000 ms).",
       "minimum": 60000,
+      "maximum": 86400000,
       "default": 600000
     },
     "showIfRainWithin": {
@@ -100,6 +101,7 @@
       "title": "Animation Speed (ms)",
       "description": "Milliseconds per frameStep interval (controls playback speed in both smooth advection and discrete stepping modes).",
       "minimum": 200,
+      "maximum": 60000,
       "default": 2000
     },
     "loopEndDelay": {
@@ -107,6 +109,7 @@
       "title": "Loop End Delay (ms)",
       "description": "Extra pause in milliseconds on the last forecast frame before restarting the loop (0 disables pause).",
       "minimum": 0,
+      "maximum": 60000,
       "default": 1500
     },
     "width": {

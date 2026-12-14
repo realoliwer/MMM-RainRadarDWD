@@ -50,7 +50,13 @@ function classifyError(error) {
     if (httpMatch) return { code: "API_HTTP", status: Number(httpMatch[1]) };
     if (error?.name === "TimeoutError" || /timeout|aborted/i.test(msg)) return { code: "TIMEOUT", status: null };
     if (/fetch failed|enotfound|econnrefused|econnreset|etimedout|network/i.test(msg)) return { code: "NETWORK", status: null };
-    if (/content-type|size limit|invalid json/i.test(msg)) return { code: "INVALID_RESPONSE", status: null };
+    if (
+        error instanceof SyntaxError
+        || (typeof error?.code === "string" && error.code.startsWith("Z_"))
+        || /content-type|size limit|invalid json|valid json|unexpected end of json|compressed radar grid/i.test(msg)
+    ) {
+        return { code: "INVALID_RESPONSE", status: null };
+    }
     return { code: "UNKNOWN", status: null };
 }
 
@@ -146,14 +152,29 @@ module.exports = NodeHelper.create({
 
         if (state.consecutiveFailures >= ERROR_DISPLAY_AFTER_FAILURES) {
             const isStale = !state.lastSuccessMs || (now - state.lastSuccessMs >= STALE_HIDE_AFTER_MS);
+            const errorCode = errorInfo.code || "UNKNOWN";
+            const errorStatus = Number.isInteger(errorInfo.status) ? errorInfo.status : null;
+            if (state.consecutiveFailures === ERROR_DISPLAY_AFTER_FAILURES) {
+                const statusSuffix = errorStatus !== null ? ` (${errorStatus})` : "";
+                this.log(
+                    "INFO",
+                    `${tag}Showing outage status notice after ${state.consecutiveFailures} consecutive failures (code=${errorCode}${statusSuffix}, stale=${isStale}).`,
+                    state.config
+                );
+            }
             if (!state.config?.alwaysVisible && isStale && state.lastShown) {
                 state.lastShown = false;
+                this.log(
+                    "INFO",
+                    `${tag}Hiding stale radar map after prolonged API outage; switching back to hidden polling interval.`,
+                    state.config
+                );
                 this.scheduleRegularUpdates(state, false);
             }
             this.sendSocketNotification("RADAR_ERROR", {
                 instanceId: state.instanceId,
-                code: errorInfo.code || "UNKNOWN",
-                status: Number.isInteger(errorInfo.status) ? errorInfo.status : null,
+                code: errorCode,
+                status: errorStatus,
                 consecutiveFailures: state.consecutiveFailures,
                 isStale
             });
@@ -256,8 +277,8 @@ module.exports = NodeHelper.create({
             return { mode: "distance", distanceMeters: neededMeters };
         }
 
-        // Wide/country zoom (e.g. zoomLevel 4-6): compute a centered DWD bbox up to 450 km half-span.
-        const halfSpanKm = Math.min(450, Math.ceil(neededMeters / 1000));
+        // Wide/country zoom (e.g. zoomLevel 4-6): compute a centered DWD bbox covering up to the full DWD grid.
+        const halfSpanKm = Math.min(MAX_DWD_ROWS, Math.ceil(neededMeters / 1000));
         const center = lonLatToDwdPixel(lon, lat);
         const top = Math.max(0, Math.min(DWD_GRID_MAX_ROW, Math.floor(center.row - halfSpanKm)));
         const left = Math.max(0, Math.min(DWD_GRID_MAX_COL, Math.floor(center.col - halfSpanKm)));
@@ -460,7 +481,8 @@ module.exports = NodeHelper.create({
         }
 
         const url = `${BRIGHTSKY_RADAR_URL}?${params.toString()}`;
-        this.log("DEBUG", `[Radar] URL: ${url}`, config);
+        const tag = this.formatInstanceTag(config?.instanceId);
+        this.log("DEBUG", `${tag}[Radar] URL: ${url}`, config);
 
         const data = await this.fetchJsonSafe(url, MAX_RADAR_RESPONSE_BYTES, "Radar API");
         const bbox = isValidDwdBbox(data.bbox)
@@ -509,7 +531,8 @@ module.exports = NodeHelper.create({
             last_date: windowEnd
         });
         const url = `${BRIGHTSKY_WEATHER_URL}?${params.toString()}`;
-        this.log("DEBUG", `[Weather] Fetching precipitation type from ${url}`, config);
+        const tag = this.formatInstanceTag(config?.instanceId);
+        this.log("DEBUG", `${tag}[Weather] Fetching precipitation type from ${url}`, config);
 
         try {
             const data = await this.fetchJsonSafe(url, MAX_WEATHER_RESPONSE_BYTES, "Weather API");
@@ -528,11 +551,11 @@ module.exports = NodeHelper.create({
             }
 
             if (bestMatch) {
-                this.log("DEBUG", `[Weather] Detected precipitation type: ${bestMatch}`, config);
+                this.log("DEBUG", `${tag}[Weather] Detected precipitation type: ${bestMatch}`, config);
                 return bestMatch;
             }
         } catch (error) {
-            this.log("INFO", `[Weather] Precipitation type lookup failed (${error.message}). Falling back to 'rain'.`, config);
+            this.log("INFO", `${tag}[Weather] Precipitation type lookup failed (${error.message}). Falling back to 'rain'.`, config);
         }
 
         return "rain";

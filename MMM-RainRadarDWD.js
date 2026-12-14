@@ -240,7 +240,9 @@
                 const idx = Math.min(Math.round(this.animProgress), frames.length - 1);
                 this.updateTimeOverlay(frames[idx]);
             } else if (this.domRefs.time) {
-                this.domRefs.time.textContent = this.t("LOADING", null, "textLoading");
+                this.domRefs.time.textContent = this.radarError && this.config.showErrorStatus
+                    ? `⚠ ${this.t("ERROR_NO_DATA")} · ${this.formatErrorReason(this.radarError)}`
+                    : this.t("LOADING", null, "textLoading");
             }
         },
 
@@ -319,6 +321,7 @@
                 if (this.radarError && this.config.showErrorStatus) {
                     wrapper.classList.add(this.config.darkMode === false ? "rainradar-light" : "rainradar-dark", "rainradar-error-mode");
                     wrapper.style.height = "auto";
+                    wrapper.style.border = "none";
                     wrapper.appendChild(this.buildErrorBoxElement());
                     return wrapper;
                 }
@@ -596,6 +599,7 @@
                     isStale: Boolean(payload.isStale)
                 };
                 this.radarError = nextError;
+                this.log("DEBUG", `Received RADAR_ERROR (code=${nextError.code}, status=${nextError.status ?? "n/a"}, stale=${nextError.isStale}).`);
 
                 if (this.showRadar) {
                     if (!this.config.alwaysVisible && nextError.isStale) {
@@ -749,6 +753,7 @@
                     this.startAnimation(true);
                     return;
                 }
+                this.log("ERROR", "Rejected invalid radar grid payload (invalid bbox, dimensions, or frames).");
             }
 
             const frames = this.renderer ? this.renderer.radarFrames : [];

@@ -516,7 +516,8 @@
             }
 
             const { bbox, rows, cols, scale = 1, frames } = radarGrid;
-            if (!Number.isInteger(rows) || rows <= 0 || rows > MAX_GRID_ROWS
+            if (!isValidDwdBbox(bbox)
+                || !Number.isInteger(rows) || rows <= 0 || rows > MAX_GRID_ROWS
                 || !Number.isInteger(cols) || cols <= 0 || cols > MAX_GRID_COLS) {
                 return false;
             }
@@ -527,16 +528,15 @@
                 return false;
             }
 
-            const validBbox = isValidDwdBbox(bbox) ? bbox : null;
             const expectedLen = rows * cols;
             const prevBbox = this.radarBbox;
             const safeScale = Math.max(1, Number(scale) || 1);
-            const bboxChanged = !prevBbox || !validBbox
-                || prevBbox[0] !== validBbox[0] || prevBbox[1] !== validBbox[1]
-                || prevBbox[2] !== validBbox[2] || prevBbox[3] !== validBbox[3]
+            const bboxChanged = !prevBbox
+                || prevBbox[0] !== bbox[0] || prevBbox[1] !== bbox[1]
+                || prevBbox[2] !== bbox[2] || prevBbox[3] !== bbox[3]
                 || this.gridScale !== safeScale;
 
-            this.radarBbox = validBbox;
+            this.radarBbox = bbox;
             this.gridRows = rows;
             this.gridCols = cols;
             this.gridScale = safeScale;

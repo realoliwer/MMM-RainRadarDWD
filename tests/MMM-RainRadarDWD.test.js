@@ -797,6 +797,19 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         assert.equal(mod.formatCountdownText(), "");
         assert.ok(mod.domRefs.sparkline.children[0].children.length <= 48);
         assert.equal(mod.renderer.radarBbox, null);
+        assert.equal(mod.renderer.radarFrames.length, 0, "Inverted bbox payload must be rejected atomically");
+
+        // With valid bbox, NaN-mins frames are filtered out while valid frames load cleanly
+        mod.pendingRadarGrid = {
+            bbox: [303, 542, 305, 544],
+            rows: 3,
+            cols: 3,
+            frames: [
+                { timestamp: new Date().toISOString(), mins: NaN, b64: "AAk=" },
+                { timestamp: new Date().toISOString(), mins: 0, b64: "AAk=" }
+            ]
+        };
+        mod.applyRadarUpdate();
         assert.equal(mod.renderer.radarFrames.length, 1);
         mod.stopAnimation();
         mod.clearDomCheckTimer();
@@ -807,7 +820,8 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         mod.config = { logLevel: "NONE", alwaysVisible: false, showErrorStatus: true };
         mod.start();
 
-        // 1) Hidden + RADAR_ERROR -> renders compact localized German error box
+        // 1) Hidden + RADAR_ERROR -> renders compact localized German error box without map border
+        mod.config.border = "2px solid #fff";
         mod.socketNotificationReceived("RADAR_ERROR", {
             instanceId: mod.identifier,
             code: "API_HTTP",
@@ -815,6 +829,7 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
             isStale: true
         });
         assert.ok(mod.domRefs.errorBox);
+        assert.equal(mod.domRefs.wrapper.style.border, "none");
         assert.equal(mod.domRefs.errorTitle.textContent, "Regenradar: Keine aktuellen Daten");
         assert.equal(mod.domRefs.errorReason.textContent, "Bright Sky API-Fehler (HTTP 502)");
 
@@ -866,9 +881,9 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         assert.ok(mod.domRefs.errorBox);
         assert.equal(mod.domRefs.errorReason.textContent, "Keine DWD-Radardaten verfügbar");
 
-        // 6) Visible radar still in loading state (0 frames) also surfaces RADAR_ERROR in time overlay
-        const { mod: loadingMod } = createModuleHarness("de");
-        loadingMod.config = { logLevel: "NONE", alwaysVisible: true, showErrorStatus: true };
+        // 6) Visible radar still in loading state (0 frames) surfaces RADAR_ERROR and survives refreshTranslatedLabels
+        const { mod: loadingMod, logs: loadingLogs } = createModuleHarness("de");
+        loadingMod.config = { logLevel: "ERROR", alwaysVisible: true, showErrorStatus: true };
         loadingMod.start();
         loadingMod.showRadar = true;
         loadingMod.updateDom();
@@ -878,8 +893,20 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
             status: 500,
             isStale: true
         });
+        loadingMod.refreshTranslatedLabels();
         assert.ok(loadingMod.domRefs.time.textContent.includes("Keine aktuellen Daten"));
         assert.ok(loadingMod.domRefs.time.textContent.includes("HTTP 500"));
+
+        // Invalid bbox grid is rejected atomically by ingestGrid and logs an ERROR
+        loadingMod.pendingRadarGrid = {
+            bbox: null,
+            rows: 3,
+            cols: 3,
+            frames: [{ timestamp: new Date(baseMs).toISOString(), mins: 0, b64: "AAk=" }]
+        };
+        loadingMod.applyRadarUpdate();
+        assert.equal(loadingMod.renderer.radarFrames.length, 0);
+        assert.ok(loadingLogs.some(([lvl, msg]) => lvl === "ERROR" && msg.includes("Rejected invalid radar grid")));
 
         // 7) showErrorStatus: false suppresses RADAR_ERROR completely
         const { mod: silentMod } = createModuleHarness("en");
