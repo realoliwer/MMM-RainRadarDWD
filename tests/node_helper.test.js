@@ -640,7 +640,7 @@ describe("node_helper.js", () => {
         assert.equal(fetchedUrls.length, 2);
         assert.match(fetchedUrls[1], /48\.1351/);
 
-        // 6) Stale DWD frames outside active time window (e.g. unsynced Pi clock) log ERROR & schedule retry
+        // 6) Stale DWD frames outside active time window (e.g. unsynced Pi clock) log ERROR & schedule retry even when alwaysVisible is false
         logs.length = 0;
         notifications.length = 0;
         const staleTs = new Date(Date.now() - 5 * 60 * 60000).toISOString();
@@ -653,7 +653,7 @@ describe("node_helper.js", () => {
             })
         });
         const staleState = configureInstance({
-            lat: 53.5511, lon: 9.9937, alwaysVisible: true, timePast: 60, timeFuture: 120, logLevel: "ERROR"
+            lat: 53.5511, lon: 9.9937, alwaysVisible: false, timePast: 60, timeFuture: 120, logLevel: "ERROR"
         }, "stale_clock");
         await helper.checkWeather("stale_clock");
         assert.equal(notifications.length, 0);

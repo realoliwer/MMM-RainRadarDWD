@@ -945,7 +945,7 @@ module.exports = NodeHelper.create({
                 ? this.buildRadarGridPayload(radarData, nowMs, clampedPast, clampedFuture)
                 : null;
 
-            if (shouldShow && (!radarGrid || radarGrid.frames.length === 0)) {
+            if (analysis.rainTimeline.length === 0 || (shouldShow && (!radarGrid || radarGrid.frames.length === 0))) {
                 this.logOutageFailure(
                     state,
                     "No radar frames matched the active time window (check system clock or DWD data freshness).",
