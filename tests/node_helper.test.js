@@ -428,6 +428,7 @@ describe("node_helper.js", () => {
         logs.length = 0;
         notifications.length = 0;
         state.retryAttempts = 0;
+        state.consecutiveFailures = 0;
         global.fetch = async () => ({ ok: true, json: async () => ({ bbox: [0, 0, 0, 0], radar: [] }) });
         await helper.checkWeather("inst_1");
         assert.equal(notifications.length, 0);
@@ -653,5 +654,45 @@ describe("node_helper.js", () => {
         assert.equal(notifications.length, 0);
         assert.equal(staleState.retryAttempts, 1);
         assert.ok(logs.some(([lvl, msg]) => lvl === "ERROR" && msg.includes("active time window")));
+    });
+
+    it("throttles repeated ERROR logs during prolonged API outages, logs recovery, and omits instance tag for single instance", async () => {
+        const state = configureInstance({ lat: 53.5511, lon: 9.9937, logLevel: "INFO" }, "solo_inst");
+        assert.equal(helper.formatInstanceTag("solo_inst"), "");
+
+        // 1st failure logs ERROR immediately; 2nd & 3rd immediate failures are throttled (not logged as ERROR)
+        global.fetch = async () => ({ ok: false, status: 502 });
+        await helper.checkWeather("solo_inst");
+        await helper.checkWeather("solo_inst");
+        await helper.checkWeather("solo_inst");
+
+        const errorLogsAfter3 = logs.filter(([lvl]) => lvl === "ERROR");
+        assert.equal(errorLogsAfter3.length, 1);
+        assert.ok(!errorLogsAfter3[0][1].includes("[solo_inst]"), "Single instance should omit redundant instance tag");
+
+        // After >1 hour elapsed, an hourly ERROR reminder is logged
+        state.lastErrorLogMs = Date.now() - (61 * 60 * 1000);
+        await helper.checkWeather("solo_inst");
+        const errorLogsAfterHour = logs.filter(([lvl]) => lvl === "ERROR");
+        assert.equal(errorLogsAfterHour.length, 2);
+        assert.match(errorLogsAfterHour[1][1], /API still unavailable \(4 consecutive failures/);
+
+        // When API recovers, logs INFO recovery and resets failure counter
+        const nowMs = Date.now();
+        global.fetch = async () => ({
+            ok: true,
+            json: async () => ({
+                bbox: [303, 542, 305, 544],
+                latlon_position: { x: 1, y: 1 },
+                radar: [makeSlot(nowMs, 0, 0)]
+            })
+        });
+        await helper.checkWeather("solo_inst");
+        assert.equal(state.consecutiveFailures, 0);
+        assert.ok(logs.some(([lvl, msg]) => lvl === "INFO" && msg.includes("recovered after 4 failed attempts")));
+
+        // With 2 instances active, instance tag IS shown to disambiguate logs
+        configureInstance({ lat: 48.1351, lon: 11.5820, logLevel: "INFO" }, "second_inst");
+        assert.equal(helper.formatInstanceTag("solo_inst"), "[solo_inst] ");
     });
 });

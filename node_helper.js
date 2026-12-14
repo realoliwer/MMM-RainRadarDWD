@@ -10,6 +10,7 @@ const USER_AGENT = `MMM-RainRadarDWD/${MODULE_VERSION} (+https://github.com/real
 const REQUEST_TIMEOUT_MS = 15000;
 const RETRY_BASE_DELAY_MS = 30000;
 const RETRY_MAX_DELAY_MS = 300000;
+const ERROR_REMINDER_INTERVAL_MS = 60 * 60 * 1000;
 const RADAR_SLOT_MINUTES = 5;
 const SPARKLINE_HORIZON_MINUTES = 120;
 const MAX_SEARCH_RADIUS_KM = 50;
@@ -100,6 +101,8 @@ module.exports = NodeHelper.create({
         for (const state of this.instances.values()) {
             this.clearInstanceTimers(state);
             state.retryAttempts = 0;
+            state.consecutiveFailures = 0;
+            state.lastErrorLogMs = 0;
             state.lastShown = false;
         }
         this.instances.clear();
@@ -118,6 +121,8 @@ module.exports = NodeHelper.create({
                 updateTimer: null,
                 retryTimer: null,
                 retryAttempts: 0,
+                consecutiveFailures: 0,
+                lastErrorLogMs: 0,
                 isCheckingWeather: false,
                 configVersion: 0,
                 lastShown: false,
@@ -141,6 +146,34 @@ module.exports = NodeHelper.create({
 
     isInstanceActive: function(state) {
         return Boolean(state && this.instances && this.instances.get(state.instanceId) === state);
+    },
+
+    formatInstanceTag: function(instanceId) {
+        return this.instances && this.instances.size > 1 ? `[${instanceId}] ` : "";
+    },
+
+    logOutageFailure: function(state, message) {
+        const now = Date.now();
+        state.consecutiveFailures = (state.consecutiveFailures || 0) + 1;
+        const tag = this.formatInstanceTag(state.instanceId);
+
+        if (state.consecutiveFailures === 1) {
+            state.lastErrorLogMs = now;
+            this.log("ERROR", `${tag}${message}`, state.config);
+        } else if (now - (state.lastErrorLogMs || 0) >= ERROR_REMINDER_INTERVAL_MS) {
+            state.lastErrorLogMs = now;
+            this.log(
+                "ERROR",
+                `${tag}API still unavailable (${state.consecutiveFailures} consecutive failures, latest: ${message})`,
+                state.config
+            );
+        } else {
+            this.log(
+                "DEBUG",
+                `${tag}API failure #${state.consecutiveFailures} (ERROR log throttled during ongoing outage): ${message}`,
+                state.config
+            );
+        }
     },
 
     log: function(level, message, config = null) {
@@ -174,6 +207,8 @@ module.exports = NodeHelper.create({
             state.config = payload;
             state.configVersion = (state.configVersion || 0) + 1;
             state.retryAttempts = 0;
+            state.consecutiveFailures = 0;
+            state.lastErrorLogMs = 0;
             state.lastShown = false;
             state.hasCheckedOnce = false;
             const {
@@ -186,7 +221,7 @@ module.exports = NodeHelper.create({
             } = payload;
             this.log(
                 "INFO",
-                `[${instanceId}] Radar monitor started (lat=${lat}, lon=${lon}, zoom=${zoomLevel}, radius=${rainSearchRadius}km, minPrecip=${minPrecipitation}mm/h, alwaysVisible=${alwaysVisible}).`,
+                `${this.formatInstanceTag(instanceId)}Radar monitor started (lat=${lat}, lon=${lon}, zoom=${zoomLevel}, radius=${rainSearchRadius}km, minPrecip=${minPrecipitation}mm/h, alwaysVisible=${alwaysVisible}).`,
                 state.config
             );
 
@@ -207,9 +242,10 @@ module.exports = NodeHelper.create({
         );
         // When the radar is visible, cap polling at 5 minutes to stay aligned with DWD 5-min updates.
         const interval = isVisible ? Math.min(configuredInterval, VISIBLE_POLL_INTERVAL_MS) : configuredInterval;
-        this.log("DEBUG", `[${state.instanceId}] Polling interval set to ${Math.round(interval / 1000)}s (visible=${isVisible}).`, state.config);
+        const tag = this.formatInstanceTag(state.instanceId);
+        this.log("DEBUG", `${tag}Polling interval set to ${Math.round(interval / 1000)}s (visible=${isVisible}).`, state.config);
         state.updateTimer = setInterval(() => {
-            this.log("DEBUG", `[${state.instanceId}] Regular update interval reached.`, state.config);
+            this.log("DEBUG", `${this.formatInstanceTag(state.instanceId)}Regular update interval reached.`, state.config);
             this.checkWeather(state.instanceId);
         }, interval);
     },
@@ -751,15 +787,16 @@ module.exports = NodeHelper.create({
         }
         const delayMs = this.getNextRetryDelayMs(state);
         state.retryAttempts++;
+        const retryLogLevel = state.retryAttempts === 1 ? "INFO" : "DEBUG";
         this.log(
-            "INFO",
-            `[${state.instanceId}] Network not ready or API unreachable. Scheduling automatic retry in ${Math.round(delayMs / 1000)} seconds...`,
+            retryLogLevel,
+            `${this.formatInstanceTag(state.instanceId)}Network not ready or API unreachable. Scheduling automatic retry in ${Math.round(delayMs / 1000)} seconds...`,
             state.config
         );
 
         state.retryTimer = setTimeout(() => {
             state.retryTimer = null;
-            this.log("INFO", `[${state.instanceId}] Executing scheduled retry after previous failure...`, state.config);
+            this.log("DEBUG", `${this.formatInstanceTag(state.instanceId)}Executing scheduled retry after previous failure...`, state.config);
             this.checkWeather(state.instanceId);
         }, delayMs);
     },
@@ -793,13 +830,14 @@ module.exports = NodeHelper.create({
         const parsedLat = parseValidCoordinate(lat, -90, 90);
         const parsedLon = parseValidCoordinate(lon, -180, 180);
         if (parsedLat === null || parsedLon === null) {
-            this.log("ERROR", `[${state.instanceId}] Invalid coordinates configured (lat=${lat}, lon=${lon}).`, config);
+            this.log("ERROR", `${this.formatInstanceTag(state.instanceId)}Invalid coordinates configured (lat=${lat}, lon=${lon}).`, config);
             state.isCheckingWeather = false;
             return;
         }
 
         try {
-            this.log("DEBUG", `[${state.instanceId}] --- RADAR WEATHER CHECK STARTED ---`, config);
+            const tag = this.formatInstanceTag(state.instanceId);
+            this.log("DEBUG", `${tag}--- RADAR WEATHER CHECK STARTED ---`, config);
 
             const nowMs = Date.now();
             const baseNowMs = Math.floor(nowMs / (RADAR_SLOT_MINUTES * 60000)) * (RADAR_SLOT_MINUTES * 60000);
@@ -842,10 +880,9 @@ module.exports = NodeHelper.create({
             }
 
             if (radarData.frames.length === 0) {
-                this.log(
-                    "ERROR",
-                    `[${state.instanceId}] No radar frames returned by Bright Sky (verify lat=${parsedLat}, lon=${parsedLon} is within DWD coverage).`,
-                    config
+                this.logOutageFailure(
+                    state,
+                    `No radar frames returned by Bright Sky (verify lat=${parsedLat}, lon=${parsedLon} is within DWD coverage).`
                 );
                 this.scheduleRetry(state);
                 return;
@@ -865,13 +902,23 @@ module.exports = NodeHelper.create({
                 : null;
 
             if (shouldShow && (!radarGrid || radarGrid.frames.length === 0)) {
-                this.log(
-                    "ERROR",
-                    `[${state.instanceId}] No radar frames matched the active time window (check system clock or DWD data freshness).`,
-                    config
+                this.logOutageFailure(
+                    state,
+                    "No radar frames matched the active time window (check system clock or DWD data freshness)."
                 );
                 this.scheduleRetry(state);
                 return;
+            }
+
+            if (state.consecutiveFailures > 0) {
+                const failedCount = state.consecutiveFailures;
+                state.consecutiveFailures = 0;
+                state.lastErrorLogMs = 0;
+                this.log(
+                    "INFO",
+                    `${tag}Bright Sky API recovered after ${failedCount} failed attempt${failedCount === 1 ? "" : "s"}.`,
+                    config
+                );
             }
 
             const queryDesc = viewportQuery.mode === "bbox"
@@ -882,7 +929,7 @@ module.exports = NodeHelper.create({
                 : `probe(${radarData.rows}x${radarData.cols}, frames=${radarData.frames.length})`;
             this.log(
                 "DEBUG",
-                `[${state.instanceId}] Analysis: centerPeak=${analysis.stats.centerPeakMmH} mm/h, areaPeak(${clampedSearchRadius}km)=${analysis.stats.areaPeakMmH} mm/h, threshold=${minPrecipitation} mm/h | query=${queryDesc}, grid=${gridDesc}`,
+                `${tag}Analysis: centerPeak=${analysis.stats.centerPeakMmH} mm/h, areaPeak(${clampedSearchRadius}km)=${analysis.stats.areaPeakMmH} mm/h, threshold=${minPrecipitation} mm/h | query=${queryDesc}, grid=${gridDesc}`,
                 config
             );
 
@@ -896,17 +943,17 @@ module.exports = NodeHelper.create({
                     : (isOngoing ? `ongoing (~${durationMin} min)` : `in ~${startsInMin} min (~${durationMin} min)`);
                 this.log(
                     statusLogLevel,
-                    `[${state.instanceId}] Precipitation detected (${precipType}, ${timingInfo}, peak ${peakRateMmH} mm/h, threshold ${minPrecipitation} mm/h). Radar shown.`,
+                    `${tag}Precipitation detected (${precipType}, ${timingInfo}, peak ${peakRateMmH} mm/h, threshold ${minPrecipitation} mm/h). Radar shown.`,
                     config
                 );
             } else if (!alwaysVisible) {
                 this.log(
                     statusLogLevel,
-                    `[${state.instanceId}] No precipitation >= ${minPrecipitation} mm/h expected within ${clampedShowWithin} min (radius ${clampedSearchRadius} km). Radar hidden.`,
+                    `${tag}No precipitation >= ${minPrecipitation} mm/h expected within ${clampedShowWithin} min (radius ${clampedSearchRadius} km). Radar hidden.`,
                     config
                 );
             } else {
-                this.log(statusLogLevel, `[${state.instanceId}] No precipitation detected, keeping radar visible due to alwaysVisible.`, config);
+                this.log(statusLogLevel, `${tag}No precipitation detected, keeping radar visible due to alwaysVisible.`, config);
             }
 
             state.hasCheckedOnce = true;
@@ -928,7 +975,7 @@ module.exports = NodeHelper.create({
             if (!isCurrentRun()) {
                 return;
             }
-            this.log("ERROR", `[${state.instanceId}] Radar check failed: ${error.message}`, config);
+            this.logOutageFailure(state, `Radar check failed: ${error.message}`);
             this.scheduleRetry(state);
         } finally {
             state.isCheckingWeather = false;
