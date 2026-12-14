@@ -1,14 +1,27 @@
 /* Container styling to keep the map and docked footer visually clean */
 .rainradar-wrapper {
     position: relative;
-    display: inline-flex;
+    display: flex;
     flex-direction: column;
-    vertical-align: top;
     border-radius: 10px;
     overflow: hidden;
     box-sizing: border-box;
     background-color: #000;
     text-align: left;
+}
+
+/* Automatic horizontal alignment across all MagicMirror² regions */
+.region.center .rainradar-wrapper,
+.region.upper.third .rainradar-wrapper,
+.region.lower.third .rainradar-wrapper,
+.region.top.bar .rainradar-wrapper,
+.region.bottom.bar .rainradar-wrapper {
+    margin-left: auto;
+    margin-right: auto;
+}
+
+.region.right .rainradar-wrapper {
+    margin-left: auto;
 }
 
 /* Map stage holding the OSM basemap, radar canvas, marker, and top overlays */
