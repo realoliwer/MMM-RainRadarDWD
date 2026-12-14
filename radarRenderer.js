@@ -676,23 +676,22 @@
         DWD_GRID_MAX_COL,
         MAX_GRID_ROWS,
         MAX_GRID_COLS,
+        QUANT_MAX_MMH,
         clampOpacity,
         parsePixelDimension,
         isValidDwdBbox,
         sanitizeTileUrlTemplate,
         lonLatToDwdPixel,
-        buildColorLut,
         decodeByteRleToMmH,
         smoothGridInValueSpace,
-        estimateMotionVector,
-        sampleGridBilinear,
         renderOsmBasemap,
         RadarCanvasRenderer
     };
 
     if (typeof module === "object" && module.exports) {
         module.exports = api;
-    } else {
+    }
+    if (typeof window !== "undefined" || typeof module !== "object" || !module.exports) {
         globalThis.MMMRainRadarDWD = api;
     }
 })();

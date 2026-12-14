@@ -7,6 +7,7 @@ const {
     DWD_GRID_MAX_COL,
     MAX_GRID_ROWS: MAX_DWD_ROWS,
     MAX_GRID_COLS: MAX_DWD_COLS,
+    QUANT_MAX_MMH,
     lonLatToDwdPixel,
     parsePixelDimension,
     isValidDwdBbox
@@ -28,7 +29,6 @@ const MAX_SEARCH_RADIUS_KM = 50;
 const MAX_DISTANCE_PARAM_METERS = 200000;
 const MIN_MAP_DISTANCE_METERS = 20000;
 const MAX_OUTPUT_GRID_DIM = 220;
-const QUANT_MAX_MMH = 35;
 const VISIBLE_POLL_INTERVAL_MS = 5 * 60 * 1000;
 const MAX_UPDATE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const MAX_INSTANCES = 20;
@@ -201,12 +201,12 @@ module.exports = NodeHelper.create({
             } = payload;
             this.log(
                 "INFO",
-                `${this.formatInstanceTag(instanceId)}Radar monitor started (lat=${lat}, lon=${lon}, zoom=${zoomLevel}, radius=${rainSearchRadius}km, minPrecip=${minPrecipitation}mm/h, alwaysVisible=${alwaysVisible}).`,
+                `${this.formatInstanceTag(state.instanceId)}Radar monitor started (lat=${lat}, lon=${lon}, zoom=${zoomLevel}, radius=${rainSearchRadius}km, minPrecip=${minPrecipitation}mm/h, alwaysVisible=${alwaysVisible}).`,
                 state.config
             );
 
             this.clearInstanceTimers(state);
-            this.checkWeather(instanceId);
+            this.checkWeather(state.instanceId);
             this.scheduleRegularUpdates(state, false);
         }
     },
@@ -851,6 +851,9 @@ module.exports = NodeHelper.create({
                 const startIso = new Date(nowMs - RADAR_SLOT_MINUTES * 60000).toISOString();
                 const endIso = new Date(nowMs + Math.max(clampedShowWithin, SPARKLINE_HORIZON_MINUTES) * 60000).toISOString();
                 const probeData = await this.fetchRadarData(parsedLat, parsedLon, { mode: "distance", distanceMeters: detectDistanceMeters }, startIso, endIso, config);
+                if (!isCurrentRun()) {
+                    return;
+                }
                 analysis = this.analyzeRadarFrames(probeData, nowMs, clampedShowWithin, minPrecipitation, clampedSearchRadius);
                 ({ data: radarData, analysis } = analysis.hasPrecipitation ? await fetchFull() : { data: probeData, analysis });
             }

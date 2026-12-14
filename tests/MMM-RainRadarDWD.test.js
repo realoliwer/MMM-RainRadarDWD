@@ -196,6 +196,19 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         assert.equal(mod.requiresVersion, "2.25.0");
         assert.deepEqual([...mod.getScripts()], ["radarRenderer.js"]);
         assert.deepEqual([...mod.getStyles()], ["MMM-RainRadarDWD.css", "font-awesome.css"]);
+
+        // Electron renderer with CommonJS module.exports + window must still expose globalThis.MMMRainRadarDWD
+        const electronCtx = vm.createContext({ window: {}, module: { exports: {} } });
+        vm.runInContext(rendererSource, electronCtx);
+        assert.equal(typeof electronCtx.module.exports.RadarCanvasRenderer, "function");
+        assert.equal(typeof electronCtx.MMMRainRadarDWD?.RadarCanvasRenderer, "function");
+        assert.equal(electronCtx.MMMRainRadarDWD.QUANT_MAX_MMH, 35);
+
+        // Pure Node.js CommonJS load (no window) must export via module.exports without polluting globalThis
+        const nodeCtx = vm.createContext({ module: { exports: {} } });
+        vm.runInContext(rendererSource, nodeCtx);
+        assert.equal(typeof nodeCtx.module.exports.lonLatToDwdPixel, "function");
+        assert.equal(nodeCtx.MMMRainRadarDWD, undefined);
     });
 
     it("keeps config.schema.json and translations/en.json + de.json 100% synchronized with valid placeholders", () => {
