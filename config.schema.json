@@ -81,10 +81,16 @@
       "maximum": 120,
       "default": 120
     },
+    "smoothAnimation": {
+      "type": "boolean",
+      "title": "Smooth Advection Animation",
+      "description": "Continuously morph and advect clouds across all 5-minute DWD frames for cinema-smooth motion (set false for discrete jumps per frameStep).",
+      "default": true
+    },
     "frameStep": {
       "type": "integer",
       "title": "Frame Step (min)",
-      "description": "Minute increments between radar frames (minimum 5; recommended 5 or 10).",
+      "description": "Discrete minute increments between displayed frames when smoothAnimation is false (minimum 5, rounded to 5-min steps). When smoothAnimation is true, all 5-minute DWD frames are always rendered and frameStep only scales playback speed with animationSpeed.",
       "minimum": 5,
       "maximum": 60,
       "default": 10
@@ -102,12 +108,6 @@
       "description": "Extra pause in milliseconds on the last forecast frame before restarting the loop (0 disables pause).",
       "minimum": 0,
       "default": 1500
-    },
-    "smoothAnimation": {
-      "type": "boolean",
-      "title": "Smooth Advection Animation",
-      "description": "Continuously morph and advect clouds between 5-minute radar frames for cinema-smooth motion (set false for discrete frame-by-frame stepping).",
-      "default": true
     },
     "width": {
       "type": "string",

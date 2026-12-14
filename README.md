@@ -84,7 +84,12 @@ Configuration with all parameters and short explanation (see also table below)
         // --- Time Frames (DWD Limits: max 120 past, max 120 future) ---
         timePast: 60,                  // How many minutes into the past to animate?
         timeFuture: 120,               // How many minutes into the future to animate?
-        frameStep: 10,                 // Minutes per frame jump (Recommended: 5 or 10)
+
+        // --- Animation & Playback ---
+        smoothAnimation: true,         // TRUE: fluid motion-morphed clouds using all 5-min DWD frames (~18 FPS). FALSE: discrete jumps per frameStep.
+        frameStep: 10,                 // Only skips frames when smoothAnimation is FALSE (min 5). In smooth mode, scales playback speed with animationSpeed.
+        animationSpeed: 2000,          // Duration of one frameStep interval in ms (controls overall playback speed)
+        loopEndDelay: 1500,            // Extra pause (ms) on the last forecast frame before restarting loop
         
         // --- Appearance & Mirror Fine-Tuning ---
         width: "350px",                // Module width
@@ -111,9 +116,6 @@ Configuration with all parameters and short explanation (see also table below)
         language: "auto",              // "auto" (uses MagicMirror language), "de", or "en"
         
         // --- System ---
-        animationSpeed: 2000,          // Duration of one frameStep in ms
-        loopEndDelay: 1500,            // Extra pause (ms) on the last forecast frame before restarting loop
-        smoothAnimation: true,         // TRUE: fluid motion-morphed clouds (~18 FPS). FALSE: discrete frame stepping.
         updateInterval: 600000,        // Check Bright Sky radar API every 10 minutes (auto-capped to 5 min while visible)
         logLevel: "ERROR"              // "NONE", "ERROR", "INFO", "DEBUG"
     }
@@ -132,10 +134,10 @@ Configuration with all parameters and short explanation (see also table below)
 | `minPrecipitation`| Number | `0.1` | Minimum precipitation rate in `mm/h` required to trigger the radar (e.g., `0.1` for light rain, `0.5` to ignore drizzle, `0` for any detection). |
 | `timePast` | Number | `60` | How many minutes into the past the radar should show. Max: 120. |
 | `timeFuture` | Number | `120` | How many minutes into the future the forecast should show. Max: 120. |
-| `frameStep` | Number | `10` | The minute increments between frames. Default is 10. Minimum is 5. |
+| `smoothAnimation`| Boolean | `true` | Continuously morph and advect clouds across **all 5-minute DWD frames** for fluid motion (`false` disables morphing and jumps discretely per `frameStep`). |
+| `frameStep` | Number | `10` | **Works with `smoothAnimation`:** When `smoothAnimation: false`, sets the discrete minute jumps between displayed frames (minimum `5`, rounded to 5-min steps). When `smoothAnimation: true`, all 5-minute frames are always shown and `frameStep` only scales overall playback speed together with `animationSpeed`. |
 | `animationSpeed`| Number | `2000` | Milliseconds per `frameStep` interval (controls overall playback speed in both smooth and discrete mode). |
 | `loopEndDelay`| Number | `1500` | Extra pause in milliseconds on the last forecast frame before the loop restarts (`0` disables the pause). |
-| `smoothAnimation`| Boolean | `true` | Continuously morph and advect clouds between 5-minute frames for smooth motion (`false` steps discretely per `frameStep`). |
 | `updateInterval`| Number | `600000` | How often (in milliseconds) to check the Bright Sky radar API when hidden. Default is 10 minutes (`600000`); while visible, refreshes automatically at least every 5 minutes. Minimum is 1 minute (`60000`). |
 | `width` | String | `"350px"` | Width of the module container. |
 | `height` | String | `"350px"` | Height of the module container. |
