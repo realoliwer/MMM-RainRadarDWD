@@ -105,6 +105,7 @@ Configuration with all parameters and short explanation (see also table below)
         showCountdown: true,           // Show start & duration countdown (e.g. "Rain in ~15 Min (~40 Min)")
         showRainChart: true,           // Show 2-hour mini precipitation intensity bar chart below the map
         showTimeline: true,            // Show subtle animation progress bar with NOW marker at the top edge (set false to hide)
+        showErrorStatus: true,         // Show compact outage/error status notice if the API is unreachable (set false to stay hidden)
         
         // --- Language ---
         language: "auto",              // "auto" (uses MagicMirror language), "de", or "en"
@@ -152,6 +153,7 @@ Configuration with all parameters and short explanation (see also table below)
 | `showCountdown`| Boolean | `true` | Show the real-time start/duration countdown (e.g. `Rain in ~15 Min (~40 Min)`) below the frame timestamp. |
 | `showRainChart`| Boolean | `true` | Show the 2-hour mini precipitation intensity sparkline bar chart for your exact location docked cleanly below the map. |
 | `showTimeline`| Boolean | `true` | Show the subtle animation progress bar with a `NOW` marker at the top edge above the timestamp (`false` hides it). |
+| `showErrorStatus`| Boolean | `true` | Show a compact localized status notice (including the reason, e.g. HTTP 502 / timeout / network) if Bright Sky is unreachable for 3+ consecutive checks, or an inline stale-data warning while the map is visible (`false` keeps the module silent during outages). |
 | `language` | String | `"auto"` | Module language. `"auto"` follows your MagicMirror's global `language` setting (automatically falling back to English for unsupported languages); set `"de"` or `"en"` to override it just for this module. |
 | `logLevel` | String | `"ERROR"` | Terminal output verbosity. Choose `"NONE"`, `"ERROR"`, `"INFO"`, or `"DEBUG"`. |
 

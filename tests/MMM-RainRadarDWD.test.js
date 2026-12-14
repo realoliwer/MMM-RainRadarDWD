@@ -780,4 +780,80 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         mod.stopAnimation();
         mod.clearDomCheckTimer();
     });
+
+    it("renders compact outage notice when hidden, inline warning when visible, transitions stale map, and clears on recovery", () => {
+        const { mod, stats } = createModuleHarness("de");
+        mod.config = { logLevel: "NONE", alwaysVisible: false, showErrorStatus: true };
+        mod.start();
+
+        // 1) Hidden + RADAR_ERROR -> renders compact localized German error box
+        mod.socketNotificationReceived("RADAR_ERROR", {
+            instanceId: mod.identifier,
+            code: "API_HTTP",
+            status: 502,
+            isStale: true
+        });
+        assert.ok(mod.domRefs.errorBox);
+        assert.equal(mod.domRefs.errorTitle.textContent, "Regenradar: Keine aktuellen Daten");
+        assert.equal(mod.domRefs.errorReason.textContent, "Bright Sky API-Fehler (HTTP 502)");
+
+        // 2) Subsequent error reason update edits text in place without full updateDom rebuild
+        const domCallsBeforeUpdate = stats.updateDomCalls;
+        mod.socketNotificationReceived("RADAR_ERROR", {
+            instanceId: mod.identifier,
+            code: "TIMEOUT",
+            status: null,
+            isStale: true
+        });
+        assert.equal(stats.updateDomCalls, domCallsBeforeUpdate);
+        assert.equal(mod.domRefs.errorReason.textContent, "API-Zeitüberschreitung (Timeout)");
+
+        // 3) API recovers & dry (SHOW_RADAR show:false) -> clears error and hides module cleanly
+        mod.socketNotificationReceived("SHOW_RADAR", { instanceId: mod.identifier, show: false });
+        assert.equal(mod.radarError, null);
+        assert.equal(mod.domRefs.errorBox, undefined);
+        assert.equal(mod.lastDom.style.display, "none");
+
+        // 4) Visible radar + non-stale error -> keeps radar visible with inline amber warning row
+        const baseMs = Date.UTC(2026, 11, 13, 10, 0, 0);
+        mod.socketNotificationReceived("SHOW_RADAR", {
+            instanceId: mod.identifier,
+            show: true,
+            radarGrid: { bbox: [303, 542, 305, 544], rows: 3, cols: 3, scale: 1, frames: [{ timestamp: new Date(baseMs).toISOString(), mins: 0, b64: "AAk=" }] }
+        });
+        mod.clearDomCheckTimer();
+        mod.applyRadarUpdate();
+        mod.socketNotificationReceived("RADAR_ERROR", {
+            instanceId: mod.identifier,
+            code: "NETWORK",
+            status: null,
+            isStale: false
+        });
+        assert.equal(mod.showRadar, true);
+        const inlineWarn = mod.domRefs.time.children.find(c => c.className === "rainradar-error-inline");
+        assert.ok(inlineWarn && inlineWarn.textContent.includes("Keine Netzwerkverbindung"));
+
+        // 5) Once outage becomes stale (>30m) with alwaysVisible:false -> transitions cleanly to compact error box
+        mod.socketNotificationReceived("RADAR_ERROR", {
+            instanceId: mod.identifier,
+            code: "NO_DATA",
+            status: null,
+            isStale: true
+        });
+        assert.equal(mod.showRadar, false);
+        assert.ok(mod.domRefs.errorBox);
+        assert.equal(mod.domRefs.errorReason.textContent, "Keine DWD-Radardaten verfügbar");
+
+        // 6) showErrorStatus: false suppresses RADAR_ERROR completely
+        const { mod: silentMod } = createModuleHarness("en");
+        silentMod.config = { logLevel: "NONE", showErrorStatus: false };
+        silentMod.start();
+        silentMod.socketNotificationReceived("RADAR_ERROR", {
+            instanceId: silentMod.identifier,
+            code: "API_HTTP",
+            status: 500,
+            isStale: true
+        });
+        assert.equal(silentMod.radarError, null);
+    });
 });

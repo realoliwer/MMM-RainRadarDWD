@@ -11,6 +11,8 @@ const REQUEST_TIMEOUT_MS = 15000;
 const RETRY_BASE_DELAY_MS = 30000;
 const RETRY_MAX_DELAY_MS = 300000;
 const ERROR_REMINDER_INTERVAL_MS = 60 * 60 * 1000;
+const ERROR_DISPLAY_AFTER_FAILURES = 3;
+const STALE_HIDE_AFTER_MS = 30 * 60 * 1000;
 const RADAR_SLOT_MINUTES = 5;
 const SPARKLINE_HORIZON_MINUTES = 120;
 const MAX_SEARCH_RADIUS_KM = 50;
@@ -92,6 +94,24 @@ function isValidDwdBbox(bbox) {
         && bottom <= DWD_GRID_MAX_ROW && right <= DWD_GRID_MAX_COL;
 }
 
+function classifyError(error) {
+    const msg = typeof error?.message === "string" ? error.message : "";
+    const httpMatch = msg.match(/status (\d{3})/);
+    if (httpMatch) {
+        return { code: "API_HTTP", status: Number(httpMatch[1]) };
+    }
+    if (error?.name === "TimeoutError" || /timeout|aborted/i.test(msg)) {
+        return { code: "TIMEOUT", status: null };
+    }
+    if (/fetch failed|enotfound|econnrefused|econnreset|etimedout|network/i.test(msg)) {
+        return { code: "NETWORK", status: null };
+    }
+    if (/content-type|size limit|invalid json/i.test(msg)) {
+        return { code: "INVALID_RESPONSE", status: null };
+    }
+    return { code: "UNKNOWN", status: null };
+}
+
 module.exports = NodeHelper.create({
     start: function() {
         this.instances = new Map();
@@ -103,6 +123,7 @@ module.exports = NodeHelper.create({
             state.retryAttempts = 0;
             state.consecutiveFailures = 0;
             state.lastErrorLogMs = 0;
+            state.lastSuccessMs = 0;
             state.lastShown = false;
         }
         this.instances.clear();
@@ -123,6 +144,7 @@ module.exports = NodeHelper.create({
                 retryAttempts: 0,
                 consecutiveFailures: 0,
                 lastErrorLogMs: 0,
+                lastSuccessMs: 0,
                 isCheckingWeather: false,
                 configVersion: 0,
                 lastShown: false,
@@ -152,7 +174,7 @@ module.exports = NodeHelper.create({
         return this.instances && this.instances.size > 1 ? `[${instanceId}] ` : "";
     },
 
-    logOutageFailure: function(state, message) {
+    logOutageFailure: function(state, message, errorInfo = { code: "UNKNOWN", status: null }) {
         const now = Date.now();
         state.consecutiveFailures = (state.consecutiveFailures || 0) + 1;
         const tag = this.formatInstanceTag(state.instanceId);
@@ -173,6 +195,17 @@ module.exports = NodeHelper.create({
                 `${tag}API failure #${state.consecutiveFailures} (ERROR log throttled during ongoing outage): ${message}`,
                 state.config
             );
+        }
+
+        if (state.consecutiveFailures >= ERROR_DISPLAY_AFTER_FAILURES) {
+            const isStale = !state.lastSuccessMs || (now - state.lastSuccessMs >= STALE_HIDE_AFTER_MS);
+            this.sendSocketNotification("RADAR_ERROR", {
+                instanceId: state.instanceId,
+                code: errorInfo.code || "UNKNOWN",
+                status: Number.isInteger(errorInfo.status) ? errorInfo.status : null,
+                consecutiveFailures: state.consecutiveFailures,
+                isStale
+            });
         }
     },
 
@@ -209,6 +242,7 @@ module.exports = NodeHelper.create({
             state.retryAttempts = 0;
             state.consecutiveFailures = 0;
             state.lastErrorLogMs = 0;
+            state.lastSuccessMs = 0;
             state.lastShown = false;
             state.hasCheckedOnce = false;
             const {
@@ -882,7 +916,8 @@ module.exports = NodeHelper.create({
             if (radarData.frames.length === 0) {
                 this.logOutageFailure(
                     state,
-                    `No radar frames returned by Bright Sky (verify lat=${parsedLat}, lon=${parsedLon} is within DWD coverage).`
+                    `No radar frames returned by Bright Sky (verify lat=${parsedLat}, lon=${parsedLon} is within DWD coverage).`,
+                    { code: "NO_DATA", status: null }
                 );
                 this.scheduleRetry(state);
                 return;
@@ -904,12 +939,14 @@ module.exports = NodeHelper.create({
             if (shouldShow && (!radarGrid || radarGrid.frames.length === 0)) {
                 this.logOutageFailure(
                     state,
-                    "No radar frames matched the active time window (check system clock or DWD data freshness)."
+                    "No radar frames matched the active time window (check system clock or DWD data freshness).",
+                    { code: "STALE_DATA", status: null }
                 );
                 this.scheduleRetry(state);
                 return;
             }
 
+            state.lastSuccessMs = Date.now();
             if (state.consecutiveFailures > 0) {
                 const failedCount = state.consecutiveFailures;
                 state.consecutiveFailures = 0;
@@ -975,7 +1012,7 @@ module.exports = NodeHelper.create({
             if (!isCurrentRun()) {
                 return;
             }
-            this.logOutageFailure(state, `Radar check failed: ${error.message}`);
+            this.logOutageFailure(state, `Radar check failed: ${error.message}`, classifyError(error));
             this.scheduleRetry(state);
         } finally {
             state.isCheckingWeather = false;

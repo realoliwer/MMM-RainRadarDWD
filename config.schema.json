@@ -205,6 +205,12 @@
       "description": "Display the subtle animation progress bar with a NOW marker at the top edge above the timestamp (set false to hide).",
       "default": true
     },
+    "showErrorStatus": {
+      "type": "boolean",
+      "title": "Show Outage / Error Status",
+      "description": "Display a compact localized status notice (or inline stale-data warning) when the Bright Sky API fails repeatedly (set false to stay silent during outages).",
+      "default": true
+    },
     "language": {
       "type": "string",
       "title": "Module Language",

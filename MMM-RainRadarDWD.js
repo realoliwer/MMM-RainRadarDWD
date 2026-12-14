@@ -41,7 +41,17 @@
         LOADING: "Loading data...",
         LIGHT: "Light",
         HEAVY: "Heavy",
-        MIN: "Min"
+        MIN: "Min",
+        ERROR_TITLE: "Rain Radar",
+        ERROR_NO_DATA: "No current data",
+        ERROR_STALE: "Data outdated",
+        ERROR_REASON_HTTP: "Bright Sky API error (HTTP {status})",
+        ERROR_REASON_TIMEOUT: "API request timed out",
+        ERROR_REASON_NETWORK: "No network connection",
+        ERROR_REASON_NO_DATA: "No DWD radar data available",
+        ERROR_REASON_STALE_DATA: "DWD data outdated (check clock)",
+        ERROR_REASON_INVALID: "Invalid API response",
+        ERROR_REASON_UNKNOWN: "API temporarily unavailable"
     };
 
     Module.register("MMM-RainRadarDWD", {
@@ -80,6 +90,7 @@
             showCountdown: true,
             showRainChart: true,
             showTimeline: true,
+            showErrorStatus: true,
 
             // --- Language & Optional Text Overrides ---
             language: "auto",
@@ -183,7 +194,17 @@
         },
 
         refreshTranslatedLabels: function() {
-            if (!this.showRadar) return;
+            if (!this.showRadar) {
+                if (this.radarError && this.config.showErrorStatus) {
+                    if (this.domRefs.errorTitle) {
+                        this.domRefs.errorTitle.textContent = `${this.t("ERROR_TITLE")}: ${this.t("ERROR_NO_DATA")}`;
+                    }
+                    if (this.domRefs.errorReason) {
+                        this.domRefs.errorReason.textContent = this.formatErrorReason(this.radarError);
+                    }
+                }
+                return;
+            }
 
             if (this.domRefs.legendLight) {
                 this.domRefs.legendLight.textContent = this.t("LIGHT", null, "textLight");
@@ -224,6 +245,7 @@
 
             this.showRadar = false;
             this.isSuspended = false;
+            this.radarError = null;
             this.currentPrecipType = null;
             this.rainSummary = null;
             this.rainTimeline = [];
@@ -274,6 +296,13 @@
             this.domRefs = { wrapper };
 
             if (!this.showRadar) {
+                if (this.radarError && this.config.showErrorStatus) {
+                    wrapper.classList.add(this.config.darkMode === false ? "rainradar-light" : "rainradar-dark");
+                    wrapper.classList.add("rainradar-error-mode");
+                    wrapper.style.height = "auto";
+                    wrapper.appendChild(this.buildErrorBoxElement());
+                    return wrapper;
+                }
                 wrapper.style.display = "none";
                 return wrapper;
             }
@@ -358,6 +387,59 @@
             }
 
             return wrapper;
+        },
+
+        buildErrorBoxElement: function() {
+            const box = document.createElement("div");
+            box.className = "rainradar-error-box";
+
+            const header = document.createElement("div");
+            header.className = "rainradar-error-header";
+
+            const icon = document.createElement("i");
+            icon.className = "fas fa-exclamation-triangle rainradar-error-icon";
+            header.appendChild(icon);
+
+            const title = document.createElement("span");
+            title.className = "rainradar-error-title";
+            title.textContent = `${this.t("ERROR_TITLE")}: ${this.t("ERROR_NO_DATA")}`;
+            header.appendChild(title);
+            this.domRefs.errorTitle = title;
+
+            const reason = document.createElement("div");
+            reason.className = "rainradar-error-reason";
+            reason.textContent = this.formatErrorReason(this.radarError);
+            this.domRefs.errorReason = reason;
+
+            box.appendChild(header);
+            box.appendChild(reason);
+            this.domRefs.errorBox = box;
+            return box;
+        },
+
+        formatErrorReason: function(errorObj) {
+            if (!errorObj || typeof errorObj !== "object") {
+                return this.t("ERROR_REASON_UNKNOWN");
+            }
+            const status = Number.isInteger(errorObj.status) ? errorObj.status : null;
+            switch (errorObj.code) {
+                case "API_HTTP":
+                    return status !== null
+                        ? this.t("ERROR_REASON_HTTP", { status })
+                        : this.t("ERROR_REASON_UNKNOWN");
+                case "TIMEOUT":
+                    return this.t("ERROR_REASON_TIMEOUT");
+                case "NETWORK":
+                    return this.t("ERROR_REASON_NETWORK");
+                case "NO_DATA":
+                    return this.t("ERROR_REASON_NO_DATA");
+                case "STALE_DATA":
+                    return this.t("ERROR_REASON_STALE_DATA");
+                case "INVALID_RESPONSE":
+                    return this.t("ERROR_REASON_INVALID");
+                default:
+                    return this.t("ERROR_REASON_UNKNOWN");
+            }
         },
 
         getValidLegendPosition: function() {
@@ -565,8 +647,49 @@
         },
 
         socketNotificationReceived: function(notification, payload) {
-            if (notification !== "SHOW_RADAR" || !payload) return;
+            if (!payload || typeof payload !== "object") return;
             if (payload.instanceId && payload.instanceId !== this.getInstanceId()) return;
+
+            if (notification === "RADAR_ERROR") {
+                if (!this.config.showErrorStatus) return;
+
+                const nextError = {
+                    code: typeof payload.code === "string" ? payload.code : "UNKNOWN",
+                    status: Number.isInteger(payload.status) ? payload.status : null,
+                    isStale: Boolean(payload.isStale)
+                };
+                this.radarError = nextError;
+
+                if (this.showRadar) {
+                    if (!this.config.alwaysVisible && nextError.isStale) {
+                        this.showRadar = false;
+                        this.currentPrecipType = null;
+                        this.rainSummary = null;
+                        this.rainTimeline = [];
+                        this.pendingRadarGrid = null;
+                        this.clearDomCheckTimer();
+                        this.stopAnimation();
+                        this.destroyMap();
+                        this.updateDom(300);
+                    } else {
+                        const frames = this.renderer ? this.renderer.radarFrames : [];
+                        if (frames.length > 0) {
+                            const idx = Math.min(Math.round(this.animProgress), frames.length - 1);
+                            this.updateTimeOverlay(frames[idx]);
+                        }
+                    }
+                } else if (this.domRefs.errorReason) {
+                    this.domRefs.errorReason.textContent = this.formatErrorReason(nextError);
+                } else {
+                    this.updateDom(300);
+                }
+                return;
+            }
+
+            if (notification !== "SHOW_RADAR") return;
+
+            const wasShowingError = Boolean(this.radarError);
+            this.radarError = null;
 
             if (payload.show) {
                 const wasHidden = !this.showRadar;
@@ -606,7 +729,7 @@
                     }
                 }
             } else {
-                if (!this.showRadar) {
+                if (!this.showRadar && !wasShowingError) {
                     return;
                 }
                 this.showRadar = false;
@@ -888,14 +1011,20 @@
             frameRow.appendChild(tagSpan);
             frameRow.appendChild(document.createTextNode(` ${minDisplay} ${this.t("MIN")} (${hours}:${minutes})`));
 
+            const rows = [frameRow];
             if (countdownText) {
                 const countdownRow = document.createElement("div");
                 countdownRow.className = "rainradar-countdown";
                 countdownRow.textContent = countdownText;
-                timeEl.replaceChildren(frameRow, countdownRow);
-            } else {
-                timeEl.replaceChildren(frameRow);
+                rows.push(countdownRow);
             }
+            if (this.radarError && this.config.showErrorStatus) {
+                const errorRow = document.createElement("div");
+                errorRow.className = "rainradar-error-inline";
+                errorRow.textContent = `⚠ ${this.t("ERROR_STALE")} · ${this.formatErrorReason(this.radarError)}`;
+                rows.push(errorRow);
+            }
+            timeEl.replaceChildren(...rows);
         },
 
         renderFrameAt: function(progressFloat) {

@@ -323,3 +323,60 @@
     color: rgba(0, 0, 0, 0.7);
     text-shadow: 0 0 2px rgba(255, 255, 255, 0.85);
 }
+
+/* --- API Outage / Stale Data Status Notice --- */
+.rainradar-wrapper.rainradar-error-mode {
+    height: auto;
+    background-color: transparent;
+}
+
+.rainradar-error-box {
+    background: rgba(20, 20, 20, 0.88);
+    border: 1px solid rgba(255, 179, 0, 0.45);
+    border-radius: 8px;
+    padding: 8px 10px;
+    color: #eee;
+    font-family: Arial, sans-serif;
+    line-height: 1.3;
+    box-sizing: border-box;
+}
+
+.rainradar-error-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: bold;
+    color: #ffb300;
+}
+
+.rainradar-error-icon {
+    flex-shrink: 0;
+}
+
+.rainradar-error-reason {
+    font-size: 11px;
+    color: #bbb;
+    margin-top: 3px;
+}
+
+.rainradar-error-inline {
+    font-size: 11px;
+    color: #ffb300;
+    margin-top: 2px;
+    font-weight: bold;
+}
+
+.rainradar-wrapper.rainradar-light .rainradar-error-box {
+    background: rgba(255, 255, 255, 0.92);
+    border-color: rgba(230, 126, 0, 0.55);
+    color: #222;
+}
+
+.rainradar-wrapper.rainradar-light .rainradar-error-header {
+    color: #c76b00;
+}
+
+.rainradar-wrapper.rainradar-light .rainradar-error-reason {
+    color: #555;
+}

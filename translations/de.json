@@ -16,5 +16,15 @@
   "LOADING": "Lade Daten...",
   "LIGHT": "Leicht",
   "HEAVY": "Stark",
-  "MIN": "Min"
+  "MIN": "Min",
+  "ERROR_TITLE": "Regenradar",
+  "ERROR_NO_DATA": "Keine aktuellen Daten",
+  "ERROR_STALE": "Daten veraltet",
+  "ERROR_REASON_HTTP": "Bright Sky API-Fehler (HTTP {status})",
+  "ERROR_REASON_TIMEOUT": "API-Zeitüberschreitung (Timeout)",
+  "ERROR_REASON_NETWORK": "Keine Netzwerkverbindung",
+  "ERROR_REASON_NO_DATA": "Keine DWD-Radardaten verfügbar",
+  "ERROR_REASON_STALE_DATA": "DWD-Daten veraltet (Uhrzeit prüfen)",
+  "ERROR_REASON_INVALID": "Ungültige API-Antwort",
+  "ERROR_REASON_UNKNOWN": "API vorübergehend nicht erreichbar"
 }

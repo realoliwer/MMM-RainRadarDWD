@@ -661,10 +661,18 @@ describe("node_helper.js", () => {
         assert.equal(helper.formatInstanceTag("solo_inst"), "");
 
         // 1st failure logs ERROR immediately; 2nd & 3rd immediate failures are throttled (not logged as ERROR)
+        // RADAR_ERROR notification is emitted starting from the 3rd consecutive failure with typed error code
+        notifications.length = 0;
         global.fetch = async () => ({ ok: false, status: 502 });
         await helper.checkWeather("solo_inst");
         await helper.checkWeather("solo_inst");
+        assert.equal(notifications.filter(n => n.notification === "RADAR_ERROR").length, 0);
         await helper.checkWeather("solo_inst");
+        const radarErrors = notifications.filter(n => n.notification === "RADAR_ERROR");
+        assert.equal(radarErrors.length, 1);
+        assert.equal(radarErrors[0].payload.code, "API_HTTP");
+        assert.equal(radarErrors[0].payload.status, 502);
+        assert.equal(radarErrors[0].payload.isStale, true);
 
         const errorLogsAfter3 = logs.filter(([lvl]) => lvl === "ERROR");
         assert.equal(errorLogsAfter3.length, 1);
