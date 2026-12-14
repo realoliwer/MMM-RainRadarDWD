@@ -452,11 +452,15 @@
         },
 
         getIntensityColor: function(rateMmH) {
-            if (rateMmH < 0.5) return "#00ffff";
-            if (rateMmH < 1.5) return "#00ff00";
-            if (rateMmH < 4.0) return "#ffff00";
-            if (rateMmH < 10.0) return "#ffaa00";
-            if (rateMmH < 20.0) return "#ff0000";
+            const lib = globalThis.MMMRainRadarDWD;
+            if (lib && typeof lib.getIntensityColor === "function") {
+                return lib.getIntensityColor(rateMmH);
+            }
+            if (rateMmH < 1.2) return "#00e5ff";
+            if (rateMmH < 4.0) return "#00ff55";
+            if (rateMmH < 10.0) return "#ffee00";
+            if (rateMmH < 22.0) return "#ff8800";
+            if (rateMmH < 35.0) return "#ff1744";
             return "#ff00ff";
         },
 

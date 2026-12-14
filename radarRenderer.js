@@ -121,6 +121,36 @@
         { mmh: 35.0, r: 255, g: 0, b: 255, a: 1.0 }
     ];
 
+    function sampleColorStop(mmh) {
+        const clamped = Math.max(COLOR_STOPS[0].mmh, Math.min(COLOR_STOPS[COLOR_STOPS.length - 1].mmh, Number(mmh) || 0));
+        let s0 = COLOR_STOPS[0];
+        let s1 = COLOR_STOPS[COLOR_STOPS.length - 1];
+        for (let s = 0; s < COLOR_STOPS.length - 1; s++) {
+            if (clamped >= COLOR_STOPS[s].mmh && clamped <= COLOR_STOPS[s + 1].mmh) {
+                s0 = COLOR_STOPS[s];
+                s1 = COLOR_STOPS[s + 1];
+                break;
+            }
+        }
+
+        const span = Math.max(1e-6, s1.mmh - s0.mmh);
+        const t = s0 === COLOR_STOPS[0]
+            ? smoothstep(s0.mmh, s1.mmh, clamped)
+            : Math.max(0, Math.min(1, (clamped - s0.mmh) / span));
+
+        return {
+            r: Math.round(lerp(s0.r, s1.r, t)),
+            g: Math.round(lerp(s0.g, s1.g, t)),
+            b: Math.round(lerp(s0.b, s1.b, t)),
+            a: lerp(s0.a, s1.a, t)
+        };
+    }
+
+    function getIntensityColor(rateMmH) {
+        const { r, g, b } = sampleColorStop(rateMmH);
+        return `rgb(${r}, ${g}, ${b})`;
+    }
+
     function buildColorLut(radarOpacity) {
         const lut = new Uint8ClampedArray(LUT_SIZE * 4);
         const opacity = clampOpacity(radarOpacity, 0.7);
@@ -138,25 +168,11 @@
                 continue;
             }
 
-            let s0 = COLOR_STOPS[0];
-            let s1 = COLOR_STOPS[COLOR_STOPS.length - 1];
-            for (let s = 0; s < COLOR_STOPS.length - 1; s++) {
-                if (mmh >= COLOR_STOPS[s].mmh && mmh <= COLOR_STOPS[s + 1].mmh) {
-                    s0 = COLOR_STOPS[s];
-                    s1 = COLOR_STOPS[s + 1];
-                    break;
-                }
-            }
-
-            const span = Math.max(1e-6, s1.mmh - s0.mmh);
-            const t = s0 === COLOR_STOPS[0]
-                ? smoothstep(s0.mmh, s1.mmh, mmh)
-                : Math.max(0, Math.min(1, (mmh - s0.mmh) / span));
-
-            lut[offset] = Math.round(lerp(s0.r, s1.r, t));
-            lut[offset + 1] = Math.round(lerp(s0.g, s1.g, t));
-            lut[offset + 2] = Math.round(lerp(s0.b, s1.b, t));
-            lut[offset + 3] = Math.round(lerp(s0.a, s1.a, t) * opacity * 255);
+            const c = sampleColorStop(mmh);
+            lut[offset] = c.r;
+            lut[offset + 1] = c.g;
+            lut[offset + 2] = c.b;
+            lut[offset + 3] = Math.round(c.a * opacity * 255);
         }
         return lut;
     }
@@ -682,6 +698,7 @@
         isValidDwdBbox,
         sanitizeTileUrlTemplate,
         lonLatToDwdPixel,
+        getIntensityColor,
         decodeByteRleToMmH,
         smoothGridInValueSpace,
         renderOsmBasemap,

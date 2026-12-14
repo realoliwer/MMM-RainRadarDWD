@@ -256,6 +256,13 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         assert.ok(footer.children.includes(mod.domRefs.sparkline));
         assert.ok(mod.domRefs.legend.className.includes("legend-docked"));
 
+        // Sparkline intensity colors match radarRenderer COLOR_STOPS smoothly
+        assert.equal(mod.getIntensityColor(0.25), "rgb(0, 229, 255)");
+        assert.equal(mod.getIntensityColor(1.2), "rgb(0, 255, 85)");
+        assert.equal(mod.getIntensityColor(4.0), "rgb(255, 238, 0)");
+        assert.equal(mod.getIntensityColor(50.0), "rgb(255, 0, 255)");
+        assert.equal(mod.domRefs.sparkline.children[0].children[1].style.backgroundColor, mod.getIntensityColor(0.8));
+
         const attribution = stage.children.find(c => c.className === "rainradar-attribution");
         assert.ok(attribution.children[0].textContent.includes("DWD"));
         const link = attribution.children.find(c => c.tagName === "A");

@@ -161,7 +161,7 @@
 .legend-horizontal .legend-bar {
     height: 12px;
     width: 100%;
-    background: linear-gradient(to right, #00ffff, #00ff00, #ffff00, #ffaa00, #ff0000, #ff00ff);
+    background: linear-gradient(to right, #00e5ff, #00ff55, #ffee00, #ff8800, #ff1744, #ff00ff);
     border-radius: 3px;
     box-shadow: inset 0 0 3px rgba(0, 0, 0, 0.5);
 }
@@ -184,7 +184,7 @@
 .legend-vertical .legend-bar {
     width: 12px;
     height: 100%;
-    background: linear-gradient(to top, #00ffff, #00ff00, #ffff00, #ffaa00, #ff0000, #ff00ff);
+    background: linear-gradient(to top, #00e5ff, #00ff55, #ffee00, #ff8800, #ff1744, #ff00ff);
     border-radius: 3px;
     box-shadow: inset 0 0 3px rgba(0, 0, 0, 0.5);
 }
@@ -243,7 +243,7 @@
 .rainradar-custom-legend.legend-docked .legend-bar {
     flex: 1;
     height: 5px;
-    background: linear-gradient(to right, #00ffff, #00ff00, #ffff00, #ffaa00, #ff0000, #ff00ff);
+    background: linear-gradient(to right, #00e5ff, #00ff55, #ffee00, #ff8800, #ff1744, #ff00ff);
     border-radius: 3px;
 }
 
