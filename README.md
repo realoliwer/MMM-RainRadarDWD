@@ -8,12 +8,11 @@ It displays smooth, animated radar data (past and forecast) from the official **
 To keep your mirror clean, the module acts smartly: It stays completely hidden during sunny weather and only pops up if rain, snow, sleet, or hail is expected at your location within your configured timeframe.
 
 ## Features
-* **Smooth, Pixel-Free Radar Animation:** Rain and snow clouds glide smoothly across the map without blocky pixel edges or flickering — showing up to 2 hours of past movement and 2 hours of official DWD forecast.
-* **Smart Auto-Hide:** Stays completely hidden during dry weather and only appears when precipitation is expected at your location (or within a configurable radius) — with customizable drizzle filtering (`minPrecipitation`).
-* **Rain Countdown & 2-Hour Bar Chart:** Tells you at a glance when rain starts and how long it will last (e.g., `Rain in ~15 Min (~40 Min)`), paired with a compact 2-hour intensity chart and slim color legend neatly docked below the map.
+* **Smooth, Pixel-Free Radar Animation:** Rain and snow clouds glide smoothly across the map — showing up to 2 hours of past movement and 2 hours of official DWD forecast.
+* **Smart Auto-Hide:** Stays completely hidden during dry weather and only appears when precipitation is expected at your location (or within a configurable radius) — with customizable drizzle filtering.
+* **Rain Countdown & 2-Hour Bar Chart:** Tells you at a glance when rain starts and how long it will last (e.g., `Rain in ~15 Min (~40 Min)`), paired with a compact 2-hour intensity chart.
 * **Rain, Snow, Sleet & Hail:** Automatically detects the type of incoming precipitation and displays the matching label (German and English included automatically).
-* **Mirror & Dashboard Ready:** Choose between a sleek dark map optimized for two-way mirrors (`darkMode: true`) and a bright full-color map for wall dashboards (`darkMode: false`), with adjustable opacity, top timeline bar, loop pause, and automatic alignment in any MagicMirror² position.
-* **Multiple Locations:** Add the module multiple times to monitor different places side by side (e.g., home and workplace).
+* **Mirror & Dashboard Ready:** Choose between a sleek dark map optimized for two-way mirrors and a bright full-color map for wall dashboards with adjustable opacity, top timeline bar, loop pause, and automatic alignment in any MagicMirror² position.
 * **Lightweight & Plug-and-Play:** No `npm install`, no external libraries, and automatically pauses animations when hidden or switched away (e.g., in page carousels).
 
   

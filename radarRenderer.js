@@ -546,7 +546,10 @@
 
             const expectedLen = rows * cols;
             const prevBbox = this.radarBbox;
-            const safeScale = Math.max(1, Number(scale) || 1);
+            const rawScale = Number(scale);
+            const safeScale = Number.isFinite(rawScale)
+                ? Math.max(1, Math.min(Math.floor(rawScale), MAX_GRID_ROWS))
+                : 1;
             const bboxChanged = !prevBbox
                 || prevBbox[0] !== bbox[0] || prevBbox[1] !== bbox[1]
                 || prevBbox[2] !== bbox[2] || prevBbox[3] !== bbox[3]
@@ -559,7 +562,7 @@
             this.colorLut = buildColorLut(this.config.radarOpacity);
 
             const useDiscreteStep = !this.config.smoothAnimation;
-            const stepMins = Math.max(5, Math.round((Number(this.config.frameStep) || 10) / 5) * 5);
+            const stepMins = Math.min(60, Math.max(5, Math.round((Number(this.config.frameStep) || 10) / 5) * 5));
             const selectedFrames = useDiscreteStep
                 ? validFrames.filter((f, idx) => idx === 0 || idx === validFrames.length - 1 || Number(f.mins) % stepMins === 0)
                 : validFrames;
@@ -695,6 +698,7 @@
         QUANT_MAX_MMH,
         clampOpacity,
         parsePixelDimension,
+        parseFiniteNumber,
         isValidDwdBbox,
         sanitizeTileUrlTemplate,
         lonLatToDwdPixel,

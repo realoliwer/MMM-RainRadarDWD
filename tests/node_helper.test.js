@@ -27,6 +27,7 @@ function loadFreshHelper() {
         if (request === "logger") {
             return {
                 info: (msg) => logs.push(["INFO", msg]),
+                warn: (msg) => logs.push(["WARN", msg]),
                 debug: (msg) => logs.push(["DEBUG", msg]),
                 error: (msg) => logs.push(["ERROR", msg])
             };
@@ -106,6 +107,21 @@ describe("node_helper.js", () => {
             ["INFO", "info-msg"],
             ["INFO", "[DEBUG] dbg-msg"]
         ]);
+
+        // Deprecated 1.0.x text* options emit a visible WARN in PM2 even under default logLevel: "ERROR"
+        logs.length = 0;
+        global.fetch = async () => ({ ok: false, status: 500 });
+        helper.socketNotificationReceived("CONFIG", {
+            instanceId: "dep_warn",
+            lat: 53.5511,
+            lon: 9.9937,
+            textPast: "Alt",
+            logLevel: "ERROR"
+        });
+        assert.ok(logs.some(([lvl, msg]) => lvl === "WARN" && msg.includes("Deprecated config option(s)") && msg.includes("textPast")));
+        const depState = helper.instances.get("dep_warn");
+        helper.clearInstanceTimers(depState);
+        helper.instances.delete("dep_warn");
     });
 
     it("logs ERROR on invalid coordinates and avoids repeating unchanged INFO logs on steady weather", async () => {
@@ -180,10 +196,14 @@ describe("node_helper.js", () => {
         assert.equal(munichWide.mode, "bbox");
         assert.ok(munichWide.bbox[0] <= 200, `Expected northern Germany covered (got top=${munichWide.bbox[0]})`);
 
-        // Clamps zoomLevel to [1, 18] and falls back to 350px for non-px relative dimensions
+        // Clamps zoomLevel to [1, 18], treats null/empty/boolean as default 9 (matching radarRenderer), and falls back to 350px
         const zOver = helper.computeViewportQuery({ lat: 53.5511, lon: 9.9937, zoomLevel: 25, width: "25rem", height: "100%" });
         const zMax = helper.computeViewportQuery({ lat: 53.5511, lon: 9.9937, zoomLevel: 18, width: "350px", height: "350px" });
         assert.deepEqual(zOver, zMax);
+        for (const badZoom of [null, "", false, undefined, NaN]) {
+            const q = helper.computeViewportQuery({ lat: 53.5511, lon: 9.9937, zoomLevel: badZoom, width: "350px", height: "350px" });
+            assert.deepEqual(q, regional, `Invalid zoomLevel (${String(badZoom)}) must fall back to zoom 9`);
+        }
 
         // Euclidean circle check in getMaxValueInRadius: diagonal (0,0) is sqrt(2) > 1 km, cardinal (0,1) is 1 km
         const diagOnly = new Uint16Array([

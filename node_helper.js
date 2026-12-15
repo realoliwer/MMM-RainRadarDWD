@@ -10,6 +10,7 @@ const {
     QUANT_MAX_MMH,
     lonLatToDwdPixel,
     parsePixelDimension,
+    parseFiniteNumber,
     isValidDwdBbox
 } = require("./radarRenderer.js");
 
@@ -36,6 +37,11 @@ const MAX_RADAR_FRAMES = 120;
 const MAX_RADAR_RESPONSE_BYTES = 10 * 1024 * 1024;
 const MAX_WEATHER_RESPONSE_BYTES = 1 * 1024 * 1024;
 const VALID_PRECIP_CONDITIONS = new Set(["rain", "snow", "sleet", "hail"]);
+const DEPRECATED_TEXT_KEYS = [
+    "textPast", "textNow", "textForecast",
+    "textRainExpected", "textSnowExpected", "textSleetExpected", "textHailExpected",
+    "textLoading", "textLight", "textHeavy"
+];
 
 function parseValidCoordinate(value, min, max) {
     if (value === null || value === undefined || typeof value === "boolean") return null;
@@ -228,6 +234,17 @@ module.exports = NodeHelper.create({
                 `${this.formatInstanceTag(state.instanceId)}Radar monitor started (lat=${lat}, lon=${lon}, zoom=${zoomLevel}, radius=${rainSearchRadius}km, minPrecip=${minPrecipitation}mm/h, alwaysVisible=${alwaysVisible}).`,
                 state.config
             );
+            const usedDeprecatedTextKeys = DEPRECATED_TEXT_KEYS.filter(
+                k => typeof payload[k] === "string" && payload[k].length > 0
+            );
+            if (usedDeprecatedTextKeys.length > 0 && String(payload.logLevel || "ERROR").toUpperCase() !== "NONE") {
+                const warnMsg = `${this.formatInstanceTag(state.instanceId)}Deprecated config option(s) in use (${usedDeprecatedTextKeys.join(", ")}). These 1.0.x text overrides will be removed in a future release; please remove them to use built-in translations.`;
+                if (typeof Log.warn === "function") {
+                    Log.warn(warnMsg);
+                } else {
+                    Log.info(warnMsg);
+                }
+            }
 
             this.clearInstanceTimers(state);
             this.checkWeather(state.instanceId);
@@ -268,8 +285,7 @@ module.exports = NodeHelper.create({
     computeViewportQuery: function(config) {
         const lat = parseValidCoordinate(config.lat, -90, 90) ?? 53.5511;
         const lon = parseValidCoordinate(config.lon, -180, 180) ?? 9.9937;
-        const rawZoom = Number(config.zoomLevel);
-        const zoom = Number.isFinite(rawZoom) ? Math.max(1, Math.min(18, rawZoom)) : 9;
+        const zoom = parseFiniteNumber(config.zoomLevel, 9, 1, 18);
         const widthPx = parsePixelDimension(config.width, 350);
         const heightPx = parsePixelDimension(config.height, 350);
         const radiusKm = Math.max(0, Math.min(Number(config.rainSearchRadius) || 0, MAX_SEARCH_RADIUS_KM));

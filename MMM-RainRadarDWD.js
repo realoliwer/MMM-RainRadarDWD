@@ -322,12 +322,16 @@
         getDom: function() {
             const needsReinit = this.showRadar && this.basemapInitialized;
             if (needsReinit) {
+                this.stopAnimation();
                 if (this.resizeObserver) {
                     this.resizeObserver.disconnect();
                     this.resizeObserver = null;
                 }
                 this.observedMapEl = null;
                 this.basemapInitialized = false;
+                this.lastMapWidth = 0;
+                this.lastMapHeight = 0;
+                this.lastDisplayedFrameIdx = -1;
             }
 
             const wrapper = el("div", "rainradar-wrapper");
@@ -1021,7 +1025,7 @@
                 return;
             }
 
-            const stepMins = Math.max(5, Number(this.config.frameStep) || 10);
+            const stepMins = Math.min(60, Math.max(5, Number(this.config.frameStep) || 10));
             const segmentMs = Math.max(200, baseSpeedMs * (5 / stepMins));
 
             const advanceStep = () => {

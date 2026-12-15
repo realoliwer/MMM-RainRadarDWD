@@ -783,6 +783,7 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
                 mod.domRefs.canvas,
                 mod.domRefs.map
             );
+            assert.ok(ren.pixelToCol && Number.isFinite(ren.pixelToCol[0]), `pixelToCol[0] must remain finite for scale=${String(v)}`);
             assert.doesNotThrow(() => ren.renderAtProgress(v, mod.domRefs.canvas));
             mod.renderer = ren;
             assert.doesNotThrow(() => mod.updateTimeline(v));
@@ -946,6 +947,15 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         loadingMod.resume();
         assert.equal(loadingMod.lastMapHeight, 200);
         assert.notEqual(loadingMod.renderer.canvasHeight, prevCanvasH);
+
+        // External getDom() while visible stops active animation and resets tracked size/frame state
+        loadingMod.getDom();
+        assert.equal(loadingMod.basemapInitialized, false);
+        assert.equal(loadingMod.lastMapWidth, 0);
+        assert.equal(loadingMod.lastDisplayedFrameIdx, -1);
+        assert.equal(loadingMod.animationTimer, null);
+        assert.equal(loadingMod.animationRafId, null);
+        loadingMod.clearDomCheckTimer();
         loadingMod.stopAnimation();
 
         // 7) showErrorStatus: false suppresses RADAR_ERROR completely
