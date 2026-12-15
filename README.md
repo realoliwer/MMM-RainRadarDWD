@@ -84,7 +84,7 @@ Configuration with all parameters and short explanation (see also table below):
         timeFuture: 120,               // How many minutes into the future to animate?
 
         // --- Animation & Playback ---
-        smoothAnimation: true,         // TRUE: fluid motion-morphed clouds using all 5-min DWD frames (~18 FPS). FALSE: discrete jumps per frameStep.
+        smoothAnimation: true,         // TRUE: fluid motion-morphed clouds using all 5-min DWD frames (~30 FPS). FALSE: discrete jumps per frameStep.
         frameStep: 10,                 // Only skips frames when smoothAnimation is FALSE (min 5). In smooth mode, scales playback speed with animationSpeed.
         animationSpeed: 2000,          // Duration of one frameStep interval in ms (controls overall playback speed)
         loopEndDelay: 1500,            // Extra pause (ms) on the last forecast frame before restarting loop

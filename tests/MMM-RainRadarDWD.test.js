@@ -386,9 +386,30 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         assert.ok(Math.abs(r.pixelToCol[centerIdx] - (542.765 - bbox[1])) < 0.5);
         assert.ok(Math.abs(r.pixelToRow[centerIdx] - (304.388 - bbox[0])) < 0.5);
 
-        // Motion advection vector detected (+2 cols, -1 row)
-        assert.equal(r.motionVectors[0].dx, 2);
-        assert.equal(r.motionVectors[0].dy, -1);
+        // Sub-pixel motion advection vector detected (~+2 cols, ~-1 row)
+        assert.ok(Math.abs(r.motionVectors[0].dx - 2) < 0.15, `Expected dx ~2, got ${r.motionVectors[0].dx}`);
+        assert.ok(Math.abs(r.motionVectors[0].dy - (-1)) < 0.15, `Expected dy ~-1, got ${r.motionVectors[0].dy}`);
+
+        // Scale-invariant motion tracking: light rain (0.24 mm/h) moving +4 cells/frame must NOT collapse to 0
+        const lightRen = new context.MMMRainRadarDWD.RadarCanvasRenderer({
+            lat: 53.5511, lon: 9.9937, zoomLevel: 9, width: "350px", height: "350px",
+            radarOpacity: 0.7, cloudBlur: 6, smoothAnimation: true
+        });
+        const lSize = 40;
+        const lightFrameA = makeByteRleBase64(lSize, lSize, (rr, cc) => (Math.hypot(rr - 20, cc - 14) <= 4 ? 2 : 0));
+        const lightFrameB = makeByteRleBase64(lSize, lSize, (rr, cc) => (Math.hypot(rr - 20, cc - 18) <= 4 ? 2 : 0));
+        lightRen.ingestGrid({
+            bbox: [284, 523, 284 + lSize - 1, 523 + lSize - 1],
+            rows: lSize,
+            cols: lSize,
+            scale: 1,
+            frames: [
+                { timestamp: new Date(baseMs).toISOString(), mins: 0, b64: lightFrameA },
+                { timestamp: new Date(baseMs + 5 * 60000).toISOString(), mins: 5, b64: lightFrameB }
+            ]
+        }, mod.domRefs.canvas, mod.domRefs.map);
+        assert.ok(Math.abs(lightRen.motionVectors[0].dx - 4) < 0.25, `Light rain dx should track ~4, got ${lightRen.motionVectors[0].dx}`);
+        assert.ok(Math.abs(lightRen.motionVectors[0].dy) < 0.25, `Light rain dy should track ~0, got ${lightRen.motionVectors[0].dy}`);
 
         // Canvas rendered non-empty colored pixels inside rain blob + transparent sky outside
         assert.ok(putImageCalls.length >= 1);

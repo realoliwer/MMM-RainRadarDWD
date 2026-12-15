@@ -5,7 +5,8 @@
     const DEFAULT_MAP_TILE_URL = "https://tile.openstreetmap.de/{z}/{x}/{y}.png";
     const DOM_CHECK_INTERVAL_MS = 50;
     const DOM_CHECK_MAX_RETRIES = 50;
-    const SMOOTH_TICK_MS = 55;
+    // 30ms locks cleanly to every 2nd VSync (33.3ms = 30 FPS) on 60Hz screens without 50ms/66.7ms judder
+    const SMOOTH_TICK_MS = 30;
     const MAX_SEARCH_RADIUS_KM = 50;
     const MAX_SPARKLINE_BARS = 48;
 
@@ -601,22 +602,22 @@
                         pct = (clampedProgress / (total - 1)) * 100;
                     }
                 }
-                progressEl.style.width = `${pct.toFixed(1)}%`;
-                if (item.mins < 0) {
-                    progressEl.style.backgroundColor = "#aaaaaa";
-                } else if (item.mins === 0) {
-                    progressEl.style.backgroundColor = "#ffff00";
-                } else {
-                    progressEl.style.backgroundColor = "#00ff00";
+                const widthStr = `${pct.toFixed(1)}%`;
+                if (progressEl.style.width !== widthStr) {
+                    progressEl.style.width = widthStr;
+                }
+                const nextColor = item.mins < 0 ? "#aaaaaa" : (item.mins === 0 ? "#ffff00" : "#00ff00");
+                if (progressEl.style.backgroundColor !== nextColor) {
+                    progressEl.style.backgroundColor = nextColor;
                 }
             }
 
             if (nowMarkerEl) {
                 if (span > 0 && firstMins <= 0 && lastMins >= 0) {
-                    const nowPct = ((0 - firstMins) / span) * 100;
-                    nowMarkerEl.style.display = "block";
-                    nowMarkerEl.style.left = `${nowPct.toFixed(1)}%`;
-                } else {
+                    const nowPct = `${(((0 - firstMins) / span) * 100).toFixed(1)}%`;
+                    if (nowMarkerEl.style.display !== "block") nowMarkerEl.style.display = "block";
+                    if (nowMarkerEl.style.left !== nowPct) nowMarkerEl.style.left = nowPct;
+                } else if (nowMarkerEl.style.display !== "none") {
                     nowMarkerEl.style.display = "none";
                 }
             }

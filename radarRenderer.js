@@ -281,26 +281,29 @@
 
     /**
      * Estimates dominant cloud advection shift (dx, dy in grid cells) between two consecutive
-     * 5-minute frames via fast downsampled block matching for smooth motion morphing.
+     * 5-minute frames via scale-invariant normalized block matching + 2D parabolic sub-pixel refinement.
+     * Normalizing by signal energy ensures light drizzle (0.15 mm/h) and heavy storms (30 mm/h) track equally well.
      */
     function estimateMotionVector(gridA, gridB, rows, cols) {
-        const maxShift = 5;
-        if (rows < maxShift * 3 || cols < maxShift * 3) {
-            return { dx: 0, dy: 0 };
+        const maxShift = Math.min(8, Math.floor(Math.min(rows, cols) / 3) - 1);
+        if (maxShift < 1) {
+            return { dx: 0, dy: 0, confidence: 0 };
         }
 
-        const stride = Math.max(2, Math.floor(Math.max(rows, cols) / 36));
+        const stride = Math.max(2, Math.floor(Math.max(rows, cols) / 40));
         let hasSignal = false;
         for (let i = 0; i < gridA.length; i += stride) {
-            if (gridA[i] > 0.08) {
+            if (gridA[i] > 0.04) {
                 hasSignal = true;
                 break;
             }
         }
         if (!hasSignal) {
-            return { dx: 0, dy: 0 };
+            return { dx: 0, dy: 0, confidence: 0 };
         }
 
+        const span = maxShift * 2 + 1;
+        const scores = new Float64Array(span * span).fill(Infinity);
         let bestDx = 0;
         let bestDy = 0;
         let bestScore = Infinity;
@@ -308,7 +311,7 @@
         for (let dy = -maxShift; dy <= maxShift; dy++) {
             for (let dx = -maxShift; dx <= maxShift; dx++) {
                 let ssd = 0;
-                let samples = 0;
+                let energy = 0;
 
                 for (let r = maxShift; r < rows - maxShift; r += stride) {
                     const rowA = r * cols;
@@ -316,16 +319,17 @@
                     for (let c = maxShift; c < cols - maxShift; c += stride) {
                         const va = gridA[rowA + c];
                         const vb = gridB[rowB + c + dx];
-                        if (va > 0.05 || vb > 0.05) {
+                        if (va > 0.04 || vb > 0.04) {
                             const diff = va - vb;
                             ssd += diff * diff;
-                            samples++;
+                            energy += va * va + vb * vb;
                         }
                     }
                 }
 
-                if (samples === 0) continue;
-                const score = (ssd / samples) + 0.002 * (dx * dx + dy * dy);
+                if (energy < 1e-4) continue;
+                const score = (ssd / energy) + 0.0005 * (dx * dx + dy * dy);
+                scores[(dy + maxShift) * span + (dx + maxShift)] = score;
                 if (score < bestScore) {
                     bestScore = score;
                     bestDx = dx;
@@ -334,30 +338,62 @@
             }
         }
 
-        return { dx: bestDx, dy: bestDy };
+        if (!Number.isFinite(bestScore) || bestScore > 0.85) {
+            return { dx: 0, dy: 0, confidence: 0 };
+        }
+
+        // 2D parabolic sub-pixel refinement eliminates integer velocity steps between keyframes
+        let subDx = bestDx;
+        let subDy = bestDy;
+        const ix = bestDx + maxShift;
+        const iy = bestDy + maxShift;
+        if (ix > 0 && ix < span - 1) {
+            const sL = scores[iy * span + (ix - 1)];
+            const sC = scores[iy * span + ix];
+            const sR = scores[iy * span + (ix + 1)];
+            const denom = sL - 2 * sC + sR;
+            if (Number.isFinite(sL) && Number.isFinite(sR) && denom > 1e-6) {
+                subDx += Math.max(-0.5, Math.min(0.5, 0.5 * (sL - sR) / denom));
+            }
+        }
+        if (iy > 0 && iy < span - 1) {
+            const sU = scores[(iy - 1) * span + ix];
+            const sC = scores[iy * span + ix];
+            const sD = scores[(iy + 1) * span + ix];
+            const denom = sU - 2 * sC + sD;
+            if (Number.isFinite(sU) && Number.isFinite(sD) && denom > 1e-6) {
+                subDy += Math.max(-0.5, Math.min(0.5, 0.5 * (sU - sD) / denom));
+            }
+        }
+
+        return { dx: subDx, dy: subDy, confidence: Math.max(0.05, 1 - bestScore) };
     }
 
-    function sampleGridBilinear(grid, rows, cols, col, row) {
-        if (col < 0 || row < 0 || col > cols - 1 || row > rows - 1) {
-            return 0;
+    /**
+     * Confidence-weighted 5-tap temporal smoothing across consecutive frame-pair motion vectors
+     * so cloud velocity glides continuously across 5-minute keyframe boundaries without wobbling.
+     */
+    function smoothMotionVectors(rawVectors) {
+        if (rawVectors.length <= 1) {
+            return rawVectors.map(v => ({ dx: v.dx, dy: v.dy }));
         }
-        const c0 = Math.floor(col);
-        const r0 = Math.floor(row);
-        const c1 = c0 < cols - 1 ? c0 + 1 : c0;
-        const r1 = r0 < rows - 1 ? r0 + 1 : r0;
-        const fc = col - c0;
-        const fr = row - r0;
-
-        const row0 = r0 * cols;
-        const row1 = r1 * cols;
-        const v00 = grid[row0 + c0];
-        const v10 = grid[row0 + c1];
-        const v01 = grid[row1 + c0];
-        const v11 = grid[row1 + c1];
-
-        const top = v00 + (v10 - v00) * fc;
-        const bot = v01 + (v11 - v01) * fc;
-        return top + (bot - top) * fr;
+        const smoothed = [];
+        for (let i = 0; i < rawVectors.length; i++) {
+            let sumX = 0;
+            let sumY = 0;
+            let sumW = 0;
+            for (let k = -2; k <= 2; k++) {
+                const j = i + k;
+                if (j < 0 || j >= rawVectors.length || rawVectors[j].confidence <= 0) continue;
+                const kernelW = k === 0 ? 0.40 : (Math.abs(k) === 1 ? 0.22 : 0.08);
+                const w = kernelW * rawVectors[j].confidence;
+                sumX += rawVectors[j].dx * w;
+                sumY += rawVectors[j].dy * w;
+                sumW += w;
+            }
+            smoothed.push(sumW > 0 ? { dx: sumX / sumW, dy: sumY / sumW } : { dx: 0, dy: 0 });
+        }
+        return smoothed;
     }
 
     /**
@@ -585,8 +621,9 @@
 
             this.motionVectors = [];
             if (this.config.smoothAnimation && this.radarFrames.length > 1) {
+                const rawVectors = [];
                 for (let i = 0; i < this.radarFrames.length - 1; i++) {
-                    this.motionVectors.push(
+                    rawVectors.push(
                         estimateMotionVector(
                             this.radarFrames[i].grid,
                             this.radarFrames[i + 1].grid,
@@ -595,6 +632,7 @@
                         )
                     );
                 }
+                this.motionVectors = smoothMotionVectors(rawVectors);
             }
 
             const canvasDimMismatch = canvasEl && (canvasEl.width !== this.canvasWidth || canvasEl.height !== this.canvasHeight);
@@ -639,26 +677,92 @@
                 const shiftBx = (1 - frac) * mv.dx;
                 const shiftBy = (1 - frac) * mv.dy;
                 const invFrac = 1 - frac;
+                const maxCol = cols - 1;
+                const maxRow = rows - 1;
+                const pCol = this.pixelToCol;
+                const pRow = this.pixelToRow;
 
                 for (let i = 0; i < totalPixels; i++) {
-                    const col = this.pixelToCol[i];
-                    const row = this.pixelToRow[i];
-                    let rate;
+                    const col = pCol[i];
+                    const row = pRow[i];
+                    let rate = 0;
 
                     if (isMorphed) {
-                        const va = sampleGridBilinear(gridA, rows, cols, col + shiftAx, row + shiftAy);
-                        const vb = sampleGridBilinear(gridB, rows, cols, col + shiftBx, row + shiftBy);
+                        const ca = col + shiftAx;
+                        const ra = row + shiftAy;
+                        let va = 0;
+                        if (ca >= 0 && ra >= 0 && ca <= maxCol && ra <= maxRow) {
+                            const c0 = ca | 0;
+                            const r0 = ra | 0;
+                            const c1 = c0 < maxCol ? c0 + 1 : c0;
+                            const r1 = r0 < maxRow ? r0 + 1 : r0;
+                            const fc = ca - c0;
+                            const fr = ra - r0;
+                            const row0 = r0 * cols;
+                            const row1 = r1 * cols;
+                            const v00 = gridA[row0 + c0];
+                            const v10 = gridA[row0 + c1];
+                            const v01 = gridA[row1 + c0];
+                            const v11 = gridA[row1 + c1];
+                            if (v00 > 0 || v10 > 0 || v01 > 0 || v11 > 0) {
+                                const top = v00 + (v10 - v00) * fc;
+                                const bot = v01 + (v11 - v01) * fc;
+                                va = top + (bot - top) * fr;
+                            }
+                        }
+
+                        const cb = col + shiftBx;
+                        const rb = row + shiftBy;
+                        let vb = 0;
+                        if (cb >= 0 && rb >= 0 && cb <= maxCol && rb <= maxRow) {
+                            const c0 = cb | 0;
+                            const r0 = rb | 0;
+                            const c1 = c0 < maxCol ? c0 + 1 : c0;
+                            const r1 = r0 < maxRow ? r0 + 1 : r0;
+                            const fc = cb - c0;
+                            const fr = rb - r0;
+                            const row0 = r0 * cols;
+                            const row1 = r1 * cols;
+                            const v00 = gridB[row0 + c0];
+                            const v10 = gridB[row0 + c1];
+                            const v01 = gridB[row1 + c0];
+                            const v11 = gridB[row1 + c1];
+                            if (v00 > 0 || v10 > 0 || v01 > 0 || v11 > 0) {
+                                const top = v00 + (v10 - v00) * fc;
+                                const bot = v01 + (v11 - v01) * fc;
+                                vb = top + (bot - top) * fr;
+                            }
+                        }
+
                         rate = invFrac * va + frac * vb;
-                    } else {
-                        rate = sampleGridBilinear(gridA, rows, cols, col, row);
+                    } else if (col >= 0 && row >= 0 && col <= maxCol && row <= maxRow) {
+                        const c0 = col | 0;
+                        const r0 = row | 0;
+                        const c1 = c0 < maxCol ? c0 + 1 : c0;
+                        const r1 = r0 < maxRow ? r0 + 1 : r0;
+                        const fc = col - c0;
+                        const fr = row - r0;
+                        const row0 = r0 * cols;
+                        const row1 = r1 * cols;
+                        const v00 = gridA[row0 + c0];
+                        const v10 = gridA[row0 + c1];
+                        const v01 = gridA[row1 + c0];
+                        const v11 = gridA[row1 + c1];
+                        if (v00 > 0 || v10 > 0 || v01 > 0 || v11 > 0) {
+                            const top = v00 + (v10 - v00) * fc;
+                            const bot = v01 + (v11 - v01) * fc;
+                            rate = top + (bot - top) * fr;
+                        }
                     }
 
                     const outOff = i * 4;
                     if (rate <= 0.06) {
-                        data[outOff] = 0;
-                        data[outOff + 1] = 0;
-                        data[outOff + 2] = 0;
-                        data[outOff + 3] = 0;
+                        if (data[outOff + 3] !== 0) {
+                            data[outOff] = 0;
+                            data[outOff + 1] = 0;
+                            data[outOff + 2] = 0;
+                            data[outOff + 3] = 0;
+                        }
                     } else {
                         const norm = rate >= LUT_MAX_MMH ? 1 : Math.sqrt(rate * invMax);
                         const lutOff = Math.round(norm * lutMaxIdx) * 4;
