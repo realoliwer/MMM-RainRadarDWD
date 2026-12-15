@@ -327,6 +327,7 @@
             this.animProgress = 0;
             this.lastTickMs = 0;
             this.lastDisplayedFrameIdx = -1;
+            this.lastTimelineColor = null;
 
             this.log(
                 "INFO",
@@ -369,6 +370,7 @@
             wrapper.style.border = this.config.border;
 
             this.domRefs = { wrapper };
+            this.lastTimelineColor = null;
 
             if (!this.showRadar) {
                 if (this.radarError && this.config.showErrorStatus) {
@@ -607,7 +609,8 @@
                     progressEl.style.width = widthStr;
                 }
                 const nextColor = item.mins < 0 ? "#aaaaaa" : (item.mins === 0 ? "#ffff00" : "#00ff00");
-                if (progressEl.style.backgroundColor !== nextColor) {
+                if (this.lastTimelineColor !== nextColor) {
+                    this.lastTimelineColor = nextColor;
                     progressEl.style.backgroundColor = nextColor;
                 }
             }

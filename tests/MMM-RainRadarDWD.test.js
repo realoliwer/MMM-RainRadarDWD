@@ -411,6 +411,27 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         assert.ok(Math.abs(lightRen.motionVectors[0].dx - 4) < 0.25, `Light rain dx should track ~4, got ${lightRen.motionVectors[0].dx}`);
         assert.ok(Math.abs(lightRen.motionVectors[0].dy) < 0.25, `Light rain dy should track ~0, got ${lightRen.motionVectors[0].dy}`);
 
+        // Missing DWD 5-min slot (10-min gap) normalizes velocity before temporal smoothing
+        const gapRen = new context.MMMRainRadarDWD.RadarCanvasRenderer({
+            lat: 53.5511, lon: 9.9937, zoomLevel: 9, width: "350px", height: "350px",
+            radarOpacity: 0.72, cloudBlur: 0, smoothAnimation: true
+        });
+        gapRen.ingestGrid({
+            bbox: [284, 523, 284 + lSize - 1, 523 + lSize - 1],
+            rows: lSize,
+            cols: lSize,
+            scale: 1,
+            frames: [
+                { timestamp: new Date(baseMs).toISOString(), mins: 0, b64: makeByteRleBase64(lSize, lSize, (rr, cc) => (Math.hypot(rr - 20, cc - 10) <= 4 ? 10 : 0)) },
+                { timestamp: new Date(baseMs + 5 * 60000).toISOString(), mins: 5, b64: makeByteRleBase64(lSize, lSize, (rr, cc) => (Math.hypot(rr - 20, cc - 12) <= 4 ? 10 : 0)) },
+                { timestamp: new Date(baseMs + 15 * 60000).toISOString(), mins: 15, b64: makeByteRleBase64(lSize, lSize, (rr, cc) => (Math.hypot(rr - 20, cc - 16) <= 4 ? 10 : 0)) },
+                { timestamp: new Date(baseMs + 20 * 60000).toISOString(), mins: 20, b64: makeByteRleBase64(lSize, lSize, (rr, cc) => (Math.hypot(rr - 20, cc - 18) <= 4 ? 10 : 0)) }
+            ]
+        }, mod.domRefs.canvas, mod.domRefs.map);
+        assert.ok(Math.abs(gapRen.motionVectors[0].dx - 2) < 0.2, `5-min pair before gap should stay ~2, got ${gapRen.motionVectors[0].dx}`);
+        assert.ok(Math.abs(gapRen.motionVectors[1].dx - 4) < 0.3, `10-min gap pair should stay ~4, got ${gapRen.motionVectors[1].dx}`);
+        assert.ok(Math.abs(gapRen.motionVectors[2].dx - 2) < 0.2, `5-min pair after gap should stay ~2, got ${gapRen.motionVectors[2].dx}`);
+
         // Canvas rendered non-empty colored pixels inside rain blob + transparent sky outside
         assert.ok(putImageCalls.length >= 1);
         const data = putImageCalls[0].imgData.data;

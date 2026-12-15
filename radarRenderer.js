@@ -371,7 +371,9 @@
 
     /**
      * Confidence-weighted 5-tap temporal smoothing across consecutive frame-pair motion vectors
-     * so cloud velocity glides continuously across 5-minute keyframe boundaries without wobbling.
+     * so cloud velocity glides continuously across keyframe boundaries without wobbling.
+     * Normalizes each vector by its frame-pair time span (relative to a 5-min slot) before
+     * smoothing so an occasional missing DWD slot does not distort neighboring pairs.
      */
     function smoothMotionVectors(rawVectors) {
         if (rawVectors.length <= 1) {
@@ -379,19 +381,25 @@
         }
         const smoothed = [];
         for (let i = 0; i < rawVectors.length; i++) {
-            let sumX = 0;
-            let sumY = 0;
+            const selfScale = rawVectors[i].dtScale > 0 ? rawVectors[i].dtScale : 1;
+            let sumVx = 0;
+            let sumVy = 0;
             let sumW = 0;
             for (let k = -2; k <= 2; k++) {
                 const j = i + k;
                 if (j < 0 || j >= rawVectors.length || rawVectors[j].confidence <= 0) continue;
                 const kernelW = k === 0 ? 0.40 : (Math.abs(k) === 1 ? 0.22 : 0.08);
                 const w = kernelW * rawVectors[j].confidence;
-                sumX += rawVectors[j].dx * w;
-                sumY += rawVectors[j].dy * w;
+                const jScale = rawVectors[j].dtScale > 0 ? rawVectors[j].dtScale : 1;
+                sumVx += (rawVectors[j].dx / jScale) * w;
+                sumVy += (rawVectors[j].dy / jScale) * w;
                 sumW += w;
             }
-            smoothed.push(sumW > 0 ? { dx: sumX / sumW, dy: sumY / sumW } : { dx: 0, dy: 0 });
+            smoothed.push(
+                sumW > 0
+                    ? { dx: (sumVx / sumW) * selfScale, dy: (sumVy / sumW) * selfScale }
+                    : { dx: 0, dy: 0 }
+            );
         }
         return smoothed;
     }
@@ -623,14 +631,17 @@
             if (this.config.smoothAnimation && this.radarFrames.length > 1) {
                 const rawVectors = [];
                 for (let i = 0; i < this.radarFrames.length - 1; i++) {
-                    rawVectors.push(
-                        estimateMotionVector(
-                            this.radarFrames[i].grid,
-                            this.radarFrames[i + 1].grid,
-                            rows,
-                            cols
-                        )
+                    const mv = estimateMotionVector(
+                        this.radarFrames[i].grid,
+                        this.radarFrames[i + 1].grid,
+                        rows,
+                        cols
                     );
+                    const dtMs = this.radarFrames[i + 1].time.getTime() - this.radarFrames[i].time.getTime();
+                    mv.dtScale = Number.isFinite(dtMs) && dtMs > 0
+                        ? Math.max(0.2, Math.min(12, dtMs / 300000))
+                        : 1;
+                    rawVectors.push(mv);
                 }
                 this.motionVectors = smoothMotionVectors(rawVectors);
             }
