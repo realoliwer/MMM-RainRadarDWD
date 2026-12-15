@@ -3,20 +3,18 @@ This module has been developed mostly by vibe coding with an AI as I am not a re
 
 A smart Rain & Snow Radar module for [MagicMirror²](https://github.com/MagicMirrorOrg/MagicMirror) using data from GERMAN weather service (DWD). Hence it is only working for areas in Germany!
 
-It displays smooth, animated radar data (past and forecast) from the official **Deutscher Wetterdienst (DWD)** on a lightweight native dark (or bright dashboard) map — **zero external CDN libraries, zero `npm install` required**.
+It displays smooth, animated radar data (past and forecast) from the official **Deutscher Wetterdienst (DWD)** on a clean dark mirror (or bright dashboard) map — **zero external libraries, zero `npm install` required**.
 
 To keep your mirror clean, the module acts smartly: It stays completely hidden during sunny weather and only pops up if rain, snow, sleet, or hail is expected at your location within your configured timeframe.
 
 ## Features
-* **Smooth Value-Space Radar Canvas (Zero Pixel Edges):** Renders raw 5-minute DWD 1×1 km precipitation grids from Bright Sky `/radar` onto a single hardware-friendly Canvas overlay using bilinear + Gaussian value-space interpolation, custom mirror-optimized color LUT, and motion-vector advection morphing (`smoothAnimation`) — eliminating blocky WMS pixels and cross-fade flickering.
-* **Smart Visibility (5-Minute Radar Precision):** Uses a lightweight single-request Bright Sky `/radar` check during dry weather and fetches the full radar animation grid only when precipitation is detected (or `alwaysVisible: true`), keeping map clouds, countdown, and sparkline 100% synchronized.
-* **Real Rain Countdown & Intensity Sparkline:** Displays when precipitation starts and how long it is expected to last (e.g., `Rain in ~15 Min (~40 Min)`), plus an optional 2-hour intensity bar chart docked cleanly below the map so no map area is covered.
-* **Precipitation Detection:** Automatically determines whether to expect rain, snow, sleet, or hail via Bright Sky `/weather` (only queried when precipitation is actually detected).
-* **Official Data:** Uses official DWD RV radar data (up to 2 hours past and 2 hours nowcast in 5-minute resolution) via Bright Sky `/radar`.
-* **Zero External Libraries & Zero CDN:** Built-in lightweight OSM slippy-tile basemap and modular `radarRenderer.js`, no `npm install` required.
-* **Multi-Instance Ready:** Supports multiple independent radar instances on the same mirror (e.g., home + workplace) with isolated state, timers, and DOM.
-* **Mirror & Dashboard Display:** Supports both an inverted dark mirror map (`darkMode: true`, default) and a bright full-color OSM map for wall dashboards (`darkMode: false`), plus a subtle timeline progress bar with a `NOW` marker at the top edge above the timestamp (`showTimeline`), VSync-synced `requestAnimationFrame` playback, configurable pause at the end of the loop, and opacity/tile fine-tuning.
-* **Resource Friendly:** Automatically pauses radar animations when hidden or suspended (e.g., in page carousels), uses lightweight single-request probes during dry weather, and cleans up map resources when hidden.
+* **Smooth, Pixel-Free Radar Animation:** Rain and snow clouds glide smoothly across the map without blocky pixel edges or flickering — showing up to 2 hours of past movement and 2 hours of official DWD forecast.
+* **Smart Auto-Hide:** Stays completely hidden during dry weather and only appears when precipitation is expected at your location (or within a configurable radius) — with customizable drizzle filtering (`minPrecipitation`).
+* **Rain Countdown & 2-Hour Bar Chart:** Tells you at a glance when rain starts and how long it will last (e.g., `Rain in ~15 Min (~40 Min)`), paired with a compact 2-hour intensity chart and slim color legend neatly docked below the map.
+* **Rain, Snow, Sleet & Hail:** Automatically detects the type of incoming precipitation and displays the matching label (German and English included automatically).
+* **Mirror & Dashboard Ready:** Choose between a sleek dark map optimized for two-way mirrors (`darkMode: true`) and a bright full-color map for wall dashboards (`darkMode: false`), with adjustable opacity, top timeline bar, loop pause, and automatic alignment in any MagicMirror² position.
+* **Multiple Locations:** Add the module multiple times to monitor different places side by side (e.g., home and workplace).
+* **Lightweight & Plug-and-Play:** No `npm install`, no external libraries, and automatically pauses animations when hidden or switched away (e.g., in page carousels).
 
   
 ![Demo](rainradar.gif)
@@ -163,7 +161,7 @@ Configuration with all parameters and short explanation (see also table below):
 <details>
 <summary>Deprecated Text Overrides (1.0.x Compatibility)</summary>
 
-> **Deprecated:** The manual `text*` options from version `1.0.x` are deprecated as of `1.1.0` and will be removed in a future release. Labels are now translated automatically via `translations/de.json` and `translations/en.json` using the `language` setting (`"auto"`, `"de"`, `"en"`). Please remove these options from your `config.js` when upgrading (`default: null`):
+> **Deprecated:** The manual `text*` options from version `1.0.x` are deprecated as of `2.0.0` and will be removed in a future release. Labels are now translated automatically via `translations/de.json` and `translations/en.json` using the `language` setting (`"auto"`, `"de"`, `"en"`). Please remove these options from your `config.js` when upgrading (`default: null`):
 
 `textPast`, `textNow`, `textForecast`, `textRainExpected`, `textSnowExpected`, `textSleetExpected`, `textHailExpected`, `textLoading`, `textLight`, `textHeavy`
 

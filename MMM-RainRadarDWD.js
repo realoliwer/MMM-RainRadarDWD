@@ -302,7 +302,7 @@
 
             this.log(
                 "INFO",
-                `Module version 1.1.0 started (zoom=${this.config.zoomLevel}, darkMode=${this.config.darkMode !== false}, smoothAnimation=${this.config.smoothAnimation}, language=${this.config.language}).`
+                `Module version 2.0.0 started (zoom=${this.config.zoomLevel}, darkMode=${this.config.darkMode !== false}, smoothAnimation=${this.config.smoothAnimation}, language=${this.config.language}).`
             );
             const usedDeprecatedTextKeys = DEPRECATED_TEXT_KEYS.filter(
                 k => typeof this.config[k] === "string" && this.config[k].length > 0

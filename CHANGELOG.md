@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file.
 
 
-## [1.1.0] - Unreleased
+## [2.0.0] - Unreleased
 ### What's New (User-Facing)
 - **Fluid, Pixel-Free Cloud Animation:** Rain and snow clouds now glide smoothly across the map without blocky pixel edges or cross-fade flickering (`smoothAnimation: true`).
 - **Real Precipitation Countdown:** Shows when precipitation starts at your exact location and how long it will last (e.g., `Rain in ~15 Min (~40 Min)` / `Regen aktuell (~35 Min)`), or `Rain nearby (≤5 km)` / `Regen in der Nähe (≤5 km)` when a shower is only passing within your `rainSearchRadius`.
@@ -16,7 +16,7 @@ All notable changes to this project will be documented in this file.
 ### Deprecated
 - **Legacy `1.0.x` `text*` configuration options are now deprecated** and will be removed in a future release:
   `textPast`, `textNow`, `textForecast`, `textRainExpected`, `textSnowExpected`, `textSleetExpected`, `textHailExpected`, `textLoading`, `textLight`, `textHeavy`.
-  - **Still supported in `1.1.0`:** Existing configurations using these options continue to work without breaking changes (a one-time `INFO` deprecation notice is logged on startup if any are configured).
+  - **Still supported in `2.0.0`:** Existing configurations using these options continue to work without breaking changes (a one-time `INFO` deprecation notice is logged on startup if any are configured).
   - **Recommended migration:** Remove all `text*` entries from your `config.js` and let the built-in `translations/de.json` and `translations/en.json` handle labels automatically via `language: "auto"` (or `"de"` / `"en"`).
 
 ### Upgrade & Configuration Notes (No Breaking Changes)
