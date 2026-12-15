@@ -912,18 +912,27 @@ module.exports = NodeHelper.create({
 
             let radarData;
             let analysis;
+            let executedQuery = viewportQuery;
+            let usedProbeOnly = false;
 
             if (alwaysVisible || state.lastShown) {
                 ({ data: radarData, analysis } = await fetchFull());
             } else {
                 const startIso = new Date(nowMs - RADAR_SLOT_MINUTES * 60000).toISOString();
                 const endIso = new Date(nowMs + Math.max(clampedShowWithin, SPARKLINE_HORIZON_MINUTES) * 60000).toISOString();
-                const probeData = await this.fetchRadarData(parsedLat, parsedLon, { mode: "distance", distanceMeters: detectDistanceMeters }, startIso, endIso, config);
+                const probeQuery = { mode: "distance", distanceMeters: detectDistanceMeters };
+                const probeData = await this.fetchRadarData(parsedLat, parsedLon, probeQuery, startIso, endIso, config);
                 if (!isCurrentRun()) {
                     return;
                 }
                 analysis = this.analyzeRadarFrames(probeData, nowMs, clampedShowWithin, minPrecipitation, clampedSearchRadius);
-                ({ data: radarData, analysis } = analysis.hasPrecipitation ? await fetchFull() : { data: probeData, analysis });
+                if (analysis.hasPrecipitation) {
+                    ({ data: radarData, analysis } = await fetchFull());
+                } else {
+                    radarData = probeData;
+                    executedQuery = probeQuery;
+                    usedProbeOnly = true;
+                }
             }
 
             if (!isCurrentRun()) {
@@ -986,12 +995,12 @@ module.exports = NodeHelper.create({
             }
 
             const thresholdMmH = Math.max(0, Number(minPrecipitation) || 0);
-            const queryDesc = viewportQuery.mode === "bbox"
-                ? `bbox(${viewportQuery.bbox.join(",")})`
-                : `distance(${viewportQuery.distanceMeters}m)`;
+            const queryDesc = executedQuery.mode === "bbox"
+                ? `bbox(${executedQuery.bbox.join(",")})`
+                : `distance(${executedQuery.distanceMeters}m)`;
             const gridDesc = radarGrid
                 ? `${radarGrid.rows}x${radarGrid.cols} (scale=${radarGrid.scale}, frames=${radarGrid.frames.length})`
-                : `probe(${radarData.rows}x${radarData.cols}, frames=${radarData.frames.length})`;
+                : `${usedProbeOnly ? "probe" : "full"}(${radarData.rows}x${radarData.cols}, frames=${radarData.frames.length})`;
             this.log(
                 "DEBUG",
                 `${tag}Analysis: centerPeak=${analysis.stats.centerPeakMmH} mm/h, areaPeak(${clampedSearchRadius}km)=${analysis.stats.areaPeakMmH} mm/h, threshold=${thresholdMmH} mm/h | query=${queryDesc}, grid=${gridDesc}`,
