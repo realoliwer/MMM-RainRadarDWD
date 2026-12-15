@@ -26,6 +26,27 @@
             : Date.now();
     }
 
+    function parseConfigNumber(value, fallback, min, max) {
+        const lib = globalThis.MMMRainRadarDWD;
+        if (lib && typeof lib.parseFiniteNumber === "function") {
+            return lib.parseFiniteNumber(value, fallback, min, max);
+        }
+        if (value === null || value === undefined || typeof value === "boolean") return fallback;
+        if (typeof value === "string" && value.trim() === "") return fallback;
+        const num = Number(value);
+        return Number.isFinite(num) ? Math.max(min, Math.min(max, num)) : fallback;
+    }
+
+    function formatCssDimension(value, fallback) {
+        if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+            return `${value}px`;
+        }
+        if (typeof value === "string" && value.trim().length > 0) {
+            return value.trim();
+        }
+        return fallback;
+    }
+
     const PRECIP_META = {
         rain: { expected: ["RAIN_EXPECTED", "textRainExpected"], noun: "PRECIP_RAIN" },
         snow: { expected: ["SNOW_EXPECTED", "textSnowExpected"], noun: "PRECIP_SNOW" },
@@ -182,6 +203,9 @@
         },
 
         loadCustomTranslations: async function() {
+            const loadSeq = (this.translationLoadSeq || 0) + 1;
+            this.translationLoadSeq = loadSeq;
+
             const lang = typeof this.config.language === "string"
                 ? this.config.language.trim().toLowerCase()
                 : "auto";
@@ -204,10 +228,12 @@
 
             try {
                 const res = await fetch(this.file(relPath));
+                if (loadSeq !== this.translationLoadSeq) return;
                 if (!res.ok) {
                     throw new Error(`Status ${res.status}`);
                 }
                 const parsed = await res.json();
+                if (loadSeq !== this.translationLoadSeq) return;
                 if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
                     throw new Error("Invalid translation JSON");
                 }
@@ -215,6 +241,7 @@
                 this.log("DEBUG", `Loaded custom module language override: '${lang}'.`);
                 this.refreshTranslatedLabels();
             } catch (error) {
+                if (loadSeq !== this.translationLoadSeq) return;
                 this.log("ERROR", `Failed to load translation file '${relPath}': ${error.message}`);
                 this.customTranslations = null;
             }
@@ -336,8 +363,8 @@
 
             const wrapper = el("div", "rainradar-wrapper");
             wrapper.dataset.instanceId = this.getInstanceId();
-            wrapper.style.width = this.config.width;
-            wrapper.style.height = this.config.height;
+            wrapper.style.width = formatCssDimension(this.config.width, "350px");
+            wrapper.style.height = formatCssDimension(this.config.height, "350px");
             wrapper.style.border = this.config.border;
 
             this.domRefs = { wrapper };
@@ -990,8 +1017,8 @@
                 return;
             }
 
-            const baseSpeedMs = Math.min(Math.max(200, Number(this.config.animationSpeed) || 2000), 60000);
-            const endDelay = Math.min(Math.max(0, Number(this.config.loopEndDelay) || 0), 60000);
+            const baseSpeedMs = parseConfigNumber(this.config.animationSpeed, 2000, 200, 60000);
+            const endDelay = parseConfigNumber(this.config.loopEndDelay, 1500, 0, 60000);
 
             // Discrete stepping mode
             if (!this.config.smoothAnimation) {
@@ -1025,7 +1052,7 @@
                 return;
             }
 
-            const stepMins = Math.min(60, Math.max(5, Number(this.config.frameStep) || 10));
+            const stepMins = parseConfigNumber(this.config.frameStep, 10, 5, 60);
             const segmentMs = Math.max(200, baseSpeedMs * (5 / stepMins));
 
             const advanceStep = () => {

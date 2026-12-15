@@ -648,8 +648,8 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         assert.deepEqual(discreteRenderer.radarFrames.map(f => f.mins), [0, 10, 20]);
     });
 
-    it("skips redundant updateDom when already hidden, ignores unchanged/hidden ResizeObserver callbacks, and clamps timer bounds", () => {
-        const { mod, scheduledTimeouts, stats } = createModuleHarness("en");
+    it("skips redundant updateDom when already hidden, ignores unchanged/hidden ResizeObserver callbacks, and clamps timer bounds", async () => {
+        const { mod, scheduledTimeouts, stats, context } = createModuleHarness("en");
         mod.config = {
             logLevel: "NONE",
             smoothAnimation: false,
@@ -704,7 +704,39 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         };
         mod.applyRadarUpdate();
         assert.equal(scheduledTimeouts[scheduledTimeouts.length - 1].delay, 60000);
+        // 5) Numeric width/height get "px" unit, animationSpeed:0 clamps to min 200ms (not 2000ms), and stale loadCustomTranslations resolves safely
+        mod.config.width = 400;
+        mod.config.height = 360;
+        mod.updateDom();
+        assert.equal(mod.domRefs.wrapper.style.width, "400px");
+        assert.equal(mod.domRefs.wrapper.style.height, "360px");
+        mod.config.animationSpeed = 0;
+        scheduledTimeouts.length = 0;
+        mod.animProgress = 0;
+        mod.scheduleNextFrame();
+        assert.equal(scheduledTimeouts[scheduledTimeouts.length - 1].delay, 200);
         mod.stopAnimation();
+
+        // Stale async loadCustomTranslations must not overwrite a newer language call
+        let resolveSlowLang;
+        const slowLangPromise = new Promise(resolve => { resolveSlowLang = resolve; });
+        const origFetch = context.fetch;
+        let fetchIdx = 0;
+        context.fetch = async (url) => {
+            if (++fetchIdx === 1) {
+                await slowLangPromise;
+                return { ok: true, json: async () => ({ NOW: "STALE_DE" }) };
+            }
+            return origFetch(url);
+        };
+        mod.config.language = "de";
+        const firstLoad = mod.loadCustomTranslations();
+        mod.config.language = "auto";
+        await mod.loadCustomTranslations();
+        resolveSlowLang();
+        await firstLoad;
+        assert.equal(mod.customTranslations, null);
+        context.fetch = origFetch;
     });
 
     it("enforces tile URL schemes, prototype-safe lookups, markerSymbol sanitization, and defensive ingestGrid bounds", async () => {

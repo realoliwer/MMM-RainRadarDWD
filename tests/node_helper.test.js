@@ -578,18 +578,29 @@ describe("node_helper.js", () => {
     });
 
     it("enforces redirect:error, Content-Type & streaming byte limits in fetchJsonSafe and prevents post-stop zombie timers", async () => {
-        // 1) Verifies redirect: "error" option and rejects HTML captive portals
+        // 1) Verifies redirect: "error" option, cancels unconsumed body on errors, and rejects HTML captive portals
         let capturedOpts = null;
+        let bodyCancelled = 0;
         global.fetch = async (url, opts) => {
             capturedOpts = opts;
             return {
                 ok: true,
                 headers: { get: (k) => (k === "content-type" ? "text/html; charset=utf-8" : null) },
+                body: { cancel: async () => { bodyCancelled++; } },
                 json: async () => ({})
             };
         };
         await assert.rejects(() => helper.fetchJsonSafe("https://api.brightsky.dev/radar", 1024, "Radar API"), /unexpected content-type/);
         assert.equal(capturedOpts.redirect, "error");
+        assert.equal(bodyCancelled, 1);
+
+        global.fetch = async () => ({
+            ok: false,
+            status: 502,
+            body: { cancel: async () => { bodyCancelled++; } }
+        });
+        await assert.rejects(() => helper.fetchJsonSafe("https://api.brightsky.dev/radar", 1024, "Radar API"), /status 502/);
+        assert.equal(bodyCancelled, 2);
 
         // 2) Rejects oversized Content-Length and oversized streaming body (calling reader.cancel)
         global.fetch = async () => ({
@@ -618,6 +629,60 @@ describe("node_helper.js", () => {
         global.fetch = async () => ({ ok: true, json: async () => null });
         await assert.rejects(() => helper.fetchJsonSafe("https://api.brightsky.dev/radar", 1024, "Radar API"), /invalid JSON payload/);
         assert.throws(() => helper.decodePrecipitationGrid("A".repeat(5000), 3, 3), /exceeds maximum allowed size/);
+
+        // 5) Deduplicates duplicate frame timestamps, computes exact border latlonPosition, and clamps falsy 0 options to minimum
+        const nowMs = Date.UTC(2026, 11, 15, 10, 0, 0);
+        const dupTs = new Date(nowMs).toISOString();
+        const dupAnalysis = helper.analyzeRadarFrames({
+            frames: [
+                { timestamp: dupTs, values: new Uint16Array([10]) },
+                { timestamp: dupTs, values: new Uint16Array([10]) }
+            ],
+            rows: 1,
+            cols: 1,
+            latlonPosition: { x: 0, y: 0 }
+        }, nowMs, 120, 0.1, 0);
+        assert.equal(dupAnalysis.rainSummary.durationMin, 5);
+        assert.equal(dupAnalysis.rainTimeline.length, 1);
+
+        const dupGrid = helper.buildRadarGridPayload({
+            bbox: [304, 543, 304, 543],
+            rows: 1,
+            cols: 1,
+            frames: [
+                { timestamp: dupTs, values: new Uint16Array([10]) },
+                { timestamp: dupTs, values: new Uint16Array([10]) }
+            ]
+        }, nowMs, 0, 0);
+        assert.equal(dupGrid.frames.length, 1);
+
+        // Border bbox without latlon_position derives exact pixel from lonLatToDwdPixel instead of bbox center
+        global.fetch = async () => ({
+            ok: true,
+            json: async () => ({
+                bbox: [0, 311, 338, 711],
+                radar: []
+            })
+        });
+        const borderData = await helper.fetchRadarData(55.0, 9.5, { mode: "distance", distanceMeters: 50000 }, dupTs, dupTs, { logLevel: "NONE" });
+        assert.ok(borderData.latlonPosition && borderData.latlonPosition.y < 145, `Expected exact border row ~138, got ${borderData.latlonPosition?.y}`);
+
+        // updateInterval: 0 clamps to minimum 60000ms (not default 600000ms)
+        let capturedDelay = null;
+        const origSetInt = global.setInterval;
+        const origClrInt = global.clearInterval;
+        global.setInterval = (_fn, d) => { capturedDelay = d; return 88; };
+        global.clearInterval = () => {};
+        try {
+            const zeroIntState = configureInstance({ lat: 53.5511, lon: 9.9937, updateInterval: 0, logLevel: "NONE" }, "zero_int");
+            helper.scheduleRegularUpdates(zeroIntState, false);
+            assert.equal(capturedDelay, 60000);
+            helper.clearInstanceTimers(zeroIntState);
+            helper.instances.delete("zero_int");
+        } finally {
+            global.setInterval = origSetInt;
+            global.clearInterval = origClrInt;
+        }
 
         // 4) Calling stop() while checkWeather() is awaiting fetch leaves zero zombie timers or notifications
         let resolveSlowFetch;

@@ -77,6 +77,14 @@ function resetInstanceCounters(state) {
     state.hasCheckedOnce = false;
 }
 
+function dedupeSortedByTimestamp(items) {
+    const byTs = new Map();
+    for (const item of items) {
+        byTs.set(item.timestampMs, item);
+    }
+    return [...byTs.values()].sort((a, b) => a.timestampMs - b.timestampMs);
+}
+
 module.exports = NodeHelper.create({
     start: function() {
         this.instances = new Map();
@@ -254,10 +262,7 @@ module.exports = NodeHelper.create({
 
     scheduleRegularUpdates: function(state, isVisible) {
         if (!this.isInstanceActive(state)) return;
-        const configuredInterval = Math.min(
-            Math.max(Number(state.config?.updateInterval) || 600000, 60000),
-            MAX_UPDATE_INTERVAL_MS
-        );
+        const configuredInterval = parseFiniteNumber(state.config?.updateInterval, 600000, 60000, MAX_UPDATE_INTERVAL_MS);
         // When the radar is visible, cap polling at 5 minutes to stay aligned with DWD 5-min updates.
         const interval = isVisible ? Math.min(configuredInterval, VISIBLE_POLL_INTERVAL_MS) : configuredInterval;
         if (state.updateTimer && state.updateIntervalMs === interval) {
@@ -435,7 +440,17 @@ module.exports = NodeHelper.create({
             redirect: "error",
             signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
         });
+        const cancelBody = async () => {
+            try {
+                if (res.body && typeof res.body.cancel === "function") {
+                    await res.body.cancel();
+                }
+            } catch {
+                // Ignore stream cleanup errors
+            }
+        };
         if (!res.ok) {
+            await cancelBody();
             throw new Error(`${label} status ${res.status}`);
         }
 
@@ -443,10 +458,12 @@ module.exports = NodeHelper.create({
         if (headers && typeof headers.get === "function") {
             const contentType = headers.get("content-type");
             if (contentType && !contentType.toLowerCase().includes("json")) {
+                await cancelBody();
                 throw new Error(`${label} unexpected content-type`);
             }
             const contentLength = Number(headers.get("content-length"));
             if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+                await cancelBody();
                 throw new Error(`${label} response exceeds size limit`);
             }
         }
@@ -460,6 +477,7 @@ module.exports = NodeHelper.create({
                 while (true) {
                     const { done, value } = await reader.read();
                     if (done) break;
+                    if (!value || !value.byteLength) continue;
                     totalBytes += value.byteLength;
                     if (totalBytes > maxBytes) {
                         await reader.cancel();
@@ -530,12 +548,18 @@ module.exports = NodeHelper.create({
             values: this.decodePrecipitationGrid(frame.precipitation_5, rows, cols)
         }));
 
+        let latlonPosition = data.latlon_position || query.latlonPosition || null;
+        if (!latlonPosition && bbox) {
+            const center = lonLatToDwdPixel(lon, lat);
+            latlonPosition = { x: center.col - bbox[1], y: center.row - bbox[0] };
+        }
+
         return {
             frames,
             bbox,
             rows,
             cols,
-            latlonPosition: data.latlon_position || query.latlonPosition || null
+            latlonPosition
         };
     },
 
@@ -637,7 +661,7 @@ module.exports = NodeHelper.create({
 
         const isAboveThreshold = (raw, rateMmH) => raw > 0 && (thresholdMmH === 0 ? true : rateMmH >= thresholdMmH);
 
-        const slots = frames
+        const slots = dedupeSortedByTimestamp(frames
             .map(frame => {
                 const timestampMs = new Date(frame.timestamp).getTime();
                 const centerRaw = frame.values[centerIndex] || 0;
@@ -661,8 +685,7 @@ module.exports = NodeHelper.create({
                     isAreaWet: isAboveThreshold(areaRaw, areaRateMmH)
                 };
             })
-            .filter(slot => Number.isFinite(slot.timestampMs) && slot.timestampMs > activeStartMs)
-            .sort((a, b) => a.timestampMs - b.timestampMs);
+            .filter(slot => Number.isFinite(slot.timestampMs) && slot.timestampMs > activeStartMs));
 
         const rainTimeline = slots
             .filter(slot => slot.timestampMs <= sparklineEndMs)
@@ -766,8 +789,8 @@ module.exports = NodeHelper.create({
      * Builds the compact Base64 Byte-RLE radar grid payload (auto-downsampled if grid > 220 cells).
      */
     buildRadarGridPayload: function(radarData, nowMs, timePast, timeFuture) {
-        const clampedPast = Math.max(0, Math.min(Number(timePast) || 0, 120));
-        const clampedFuture = Math.max(0, Math.min(Number(timeFuture) || 0, 120));
+        const clampedPast = parseFiniteNumber(timePast, 0, 0, 120);
+        const clampedFuture = parseFiniteNumber(timeFuture, 0, 0, 120);
         const baseNowMs = Math.floor(nowMs / (RADAR_SLOT_MINUTES * 60000)) * (RADAR_SLOT_MINUTES * 60000);
         const startMs = baseNowMs - clampedPast * 60000;
         const endMs = baseNowMs + clampedFuture * 60000;
@@ -776,14 +799,13 @@ module.exports = NodeHelper.create({
         let outRows = radarData.rows;
         let outCols = radarData.cols;
 
-        const frames = radarData.frames
+        const frames = dedupeSortedByTimestamp(radarData.frames
             .map(frame => ({
                 timestamp: frame.timestamp,
                 timestampMs: new Date(frame.timestamp).getTime(),
                 values: frame.values
             }))
-            .filter(f => Number.isFinite(f.timestampMs) && f.timestampMs >= startMs && f.timestampMs <= endMs)
-            .sort((a, b) => a.timestampMs - b.timestampMs)
+            .filter(f => Number.isFinite(f.timestampMs) && f.timestampMs >= startMs && f.timestampMs <= endMs))
             .map(f => {
                 const ds = this.downsampleGrid(f.values, radarData.rows, radarData.cols, scale);
                 outRows = ds.rows;
@@ -872,10 +894,10 @@ module.exports = NodeHelper.create({
 
             const nowMs = Date.now();
             const baseNowMs = Math.floor(nowMs / (RADAR_SLOT_MINUTES * 60000)) * (RADAR_SLOT_MINUTES * 60000);
-            const clampedShowWithin = Math.max(5, Math.min(Number(showIfRainWithin) || 120, 120));
-            const clampedPast = Math.max(0, Math.min(Number(timePast) || 0, 120));
-            const clampedFuture = Math.max(0, Math.min(Number(timeFuture) || 0, 120));
-            const clampedSearchRadius = Math.max(0, Math.min(Number(rainSearchRadius) || 0, MAX_SEARCH_RADIUS_KM));
+            const clampedShowWithin = parseFiniteNumber(showIfRainWithin, 120, 5, 120);
+            const clampedPast = parseFiniteNumber(timePast, 60, 0, 120);
+            const clampedFuture = parseFiniteNumber(timeFuture, 120, 0, 120);
+            const clampedSearchRadius = parseFiniteNumber(rainSearchRadius, 0, 0, MAX_SEARCH_RADIUS_KM);
             const viewportQuery = this.computeViewportQuery(config);
             const detectDistanceMeters = Math.round(clampedSearchRadius * 1000);
             const forecastHorizon = Math.max(clampedShowWithin, SPARKLINE_HORIZON_MINUTES, clampedFuture);

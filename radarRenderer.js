@@ -562,7 +562,8 @@
             this.colorLut = buildColorLut(this.config.radarOpacity);
 
             const useDiscreteStep = !this.config.smoothAnimation;
-            const stepMins = Math.min(60, Math.max(5, Math.round((Number(this.config.frameStep) || 10) / 5) * 5));
+            const rawStep = parseFiniteNumber(this.config.frameStep, 10, 5, 60);
+            const stepMins = Math.min(60, Math.max(5, Math.round(rawStep / 5) * 5));
             const selectedFrames = useDiscreteStep
                 ? validFrames.filter((f, idx) => idx === 0 || idx === validFrames.length - 1 || Number(f.mins) % stepMins === 0)
                 : validFrames;
