@@ -161,9 +161,9 @@ Configuration with all parameters and short explanation (see also table below):
 | `logLevel` | String | `"ERROR"` | Terminal output verbosity. Choose `"NONE"`, `"ERROR"`, `"INFO"`, or `"DEBUG"`. |
 
 <details>
-<summary>Optional Text Overrides (Legacy)</summary>
+<summary>Deprecated Text Overrides (1.0.x Compatibility)</summary>
 
-Labels are translated automatically via `translations/de.json` and `translations/en.json`, so manual `text*` entries are no longer needed. Existing `1.0.x` text options still work as optional overrides (`default: null`):
+> **Deprecated:** The manual `text*` options from version `1.0.x` are deprecated as of `1.1.0` and will be removed in a future release. Labels are now translated automatically via `translations/de.json` and `translations/en.json` using the `language` setting (`"auto"`, `"de"`, `"en"`). Please remove these options from your `config.js` when upgrading (`default: null`):
 
 `textPast`, `textNow`, `textForecast`, `textRainExpected`, `textSnowExpected`, `textSleetExpected`, `textHailExpected`, `textLoading`, `textLight`, `textHeavy`
 

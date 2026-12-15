@@ -40,6 +40,12 @@
         INVALID_RESPONSE: "ERROR_REASON_INVALID"
     };
 
+    const DEPRECATED_TEXT_KEYS = [
+        "textPast", "textNow", "textForecast",
+        "textRainExpected", "textSnowExpected", "textSleetExpected", "textHailExpected",
+        "textLoading", "textLight", "textHeavy"
+    ];
+
     const SUPPORTED_TRANSLATIONS = {
         en: "translations/en.json",
         de: "translations/de.json"
@@ -298,6 +304,15 @@
                 "INFO",
                 `Module version 1.1.0 started (zoom=${this.config.zoomLevel}, darkMode=${this.config.darkMode !== false}, smoothAnimation=${this.config.smoothAnimation}, language=${this.config.language}).`
             );
+            const usedDeprecatedTextKeys = DEPRECATED_TEXT_KEYS.filter(
+                k => typeof this.config[k] === "string" && this.config[k].length > 0
+            );
+            if (usedDeprecatedTextKeys.length > 0) {
+                this.log(
+                    "INFO",
+                    `Deprecated config option(s) in use (${usedDeprecatedTextKeys.join(", ")}). These 1.0.x text overrides will be removed in a future version; please migrate to the built-in 'language' setting ("auto", "de", "en").`
+                );
+            }
             this.loadCustomTranslations();
             this.sendSocketNotification("CONFIG", Object.assign({}, this.config, {
                 instanceId: this.getInstanceId()
@@ -340,7 +355,6 @@
             const hasDockedLegend = Boolean(this.config.showLegend && this.getValidLegendPosition() === "bottom");
 
             wrapper.classList.add(this.config.darkMode === false ? "rainradar-light" : "rainradar-dark");
-            if (hasChart) wrapper.classList.add("has-rain-chart");
             if (this.config.showTimeline) wrapper.classList.add("has-timeline");
             if (hasCountdown) wrapper.classList.add("has-countdown");
             if (this.radarError && this.config.showErrorStatus) wrapper.classList.add("has-error");
@@ -510,9 +524,6 @@
             const hasChart = Boolean(this.config.showRainChart && this.rainTimeline.length > 0);
             const hasDockedLegend = Boolean(this.config.showLegend && this.getValidLegendPosition() === "bottom");
 
-            if (this.domRefs.wrapper) {
-                this.domRefs.wrapper.classList.toggle("has-rain-chart", hasChart);
-            }
             if (this.domRefs.sparkline) {
                 this.populateRainChart(this.domRefs.sparkline);
             }
@@ -756,7 +767,7 @@
                 if (w > 0 && h > 0 && (w !== this.lastMapWidth || h !== this.lastMapHeight)) {
                     this.lastMapWidth = w;
                     this.lastMapHeight = h;
-                    this.log("DEBUG", `Map container size changed while suspended (${w}x${h}). Refreshing OSM tiles and radar canvas.`);
+                    this.log("DEBUG", `Map container size changed (${w}x${h}). Refreshing OSM tiles and radar canvas.`);
                     lib.renderOsmBasemap(this.domRefs.map, this.config);
                     if (this.renderer) this.renderer.pixelToCol = null;
                     didRefreshLayout = true;

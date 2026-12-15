@@ -223,62 +223,72 @@
     },
     "textPast": {
       "type": ["string", "null"],
-      "title": "Past Label Override",
-      "description": "Optional custom label for past radar frames (leave null to use translation file).",
+      "deprecated": true,
+      "title": "Past Label Override (Deprecated)",
+      "description": "Deprecated (1.0.x compatibility, will be removed in a future release): Optional custom label for past radar frames. Leave null to use built-in translations.",
       "default": null
     },
     "textNow": {
       "type": ["string", "null"],
-      "title": "Now Label Override",
-      "description": "Optional custom label for the current time frame (leave null to use translation file).",
+      "deprecated": true,
+      "title": "Now Label Override (Deprecated)",
+      "description": "Deprecated (1.0.x compatibility, will be removed in a future release): Optional custom label for the current time frame. Leave null to use built-in translations.",
       "default": null
     },
     "textForecast": {
       "type": ["string", "null"],
-      "title": "Forecast Label Override",
-      "description": "Optional custom label for future forecast frames (leave null to use translation file).",
+      "deprecated": true,
+      "title": "Forecast Label Override (Deprecated)",
+      "description": "Deprecated (1.0.x compatibility, will be removed in a future release): Optional custom label for future forecast frames. Leave null to use built-in translations.",
       "default": null
     },
     "textRainExpected": {
       "type": ["string", "null"],
-      "title": "Rain Expected Label Override",
-      "description": "Optional override appended when showCountdown is false and rain is detected (leave null to use translation file).",
+      "deprecated": true,
+      "title": "Rain Expected Label Override (Deprecated)",
+      "description": "Deprecated (1.0.x compatibility, will be removed in a future release): Optional override appended when showCountdown is false and rain is detected. Leave null to use built-in translations.",
       "default": null
     },
     "textSnowExpected": {
       "type": ["string", "null"],
-      "title": "Snow Expected Label Override",
-      "description": "Optional override appended when showCountdown is false and snow is detected (leave null to use translation file).",
+      "deprecated": true,
+      "title": "Snow Expected Label Override (Deprecated)",
+      "description": "Deprecated (1.0.x compatibility, will be removed in a future release): Optional override appended when showCountdown is false and snow is detected. Leave null to use built-in translations.",
       "default": null
     },
     "textSleetExpected": {
       "type": ["string", "null"],
-      "title": "Sleet Expected Label Override",
-      "description": "Optional override appended when showCountdown is false and sleet is detected (leave null to use translation file).",
+      "deprecated": true,
+      "title": "Sleet Expected Label Override (Deprecated)",
+      "description": "Deprecated (1.0.x compatibility, will be removed in a future release): Optional override appended when showCountdown is false and sleet is detected. Leave null to use built-in translations.",
       "default": null
     },
     "textHailExpected": {
       "type": ["string", "null"],
-      "title": "Hail Expected Label Override",
-      "description": "Optional override appended when showCountdown is false and hail is detected (leave null to use translation file).",
+      "deprecated": true,
+      "title": "Hail Expected Label Override (Deprecated)",
+      "description": "Deprecated (1.0.x compatibility, will be removed in a future release): Optional override appended when showCountdown is false and hail is detected. Leave null to use built-in translations.",
       "default": null
     },
     "textLoading": {
       "type": ["string", "null"],
-      "title": "Loading Text Override",
-      "description": "Optional custom text shown while loading DWD radar frames (leave null to use translation file).",
+      "deprecated": true,
+      "title": "Loading Text Override (Deprecated)",
+      "description": "Deprecated (1.0.x compatibility, will be removed in a future release): Optional custom text shown while loading DWD radar frames. Leave null to use built-in translations.",
       "default": null
     },
     "textLight": {
       "type": ["string", "null"],
-      "title": "Legend Light Label Override",
-      "description": "Optional custom label for light precipitation on the legend (leave null to use translation file).",
+      "deprecated": true,
+      "title": "Legend Light Label Override (Deprecated)",
+      "description": "Deprecated (1.0.x compatibility, will be removed in a future release): Optional custom label for light precipitation on the legend. Leave null to use built-in translations.",
       "default": null
     },
     "textHeavy": {
       "type": ["string", "null"],
-      "title": "Legend Heavy Label Override",
-      "description": "Optional custom label for heavy precipitation on the legend (leave null to use translation file).",
+      "deprecated": true,
+      "title": "Legend Heavy Label Override (Deprecated)",
+      "description": "Deprecated (1.0.x compatibility, will be removed in a future release): Optional custom label for heavy precipitation on the legend. Leave null to use built-in translations.",
       "default": null
     },
     "logLevel": {

@@ -219,6 +219,9 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
 
         for (const key of defKeys) {
             assert.strictEqual(schema.properties[key].default, mod.defaults[key], `Default mismatch for ${key}`);
+            if (key.startsWith("text")) {
+                assert.strictEqual(schema.properties[key].deprecated, true, `Legacy option ${key} must be marked deprecated in schema`);
+            }
         }
 
         const enKeys = Object.keys(enTranslations).sort();
@@ -275,9 +278,10 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
     });
 
     it("supports Mirror language, per-module override, nearby countdown, legacy overrides, and English fallback", async () => {
-        const { mod } = createModuleHarness("en");
-        mod.config = { logLevel: "NONE", language: "de", textForecast: "Mein Text" };
+        const { mod, logs } = createModuleHarness("en");
+        mod.config = { logLevel: "INFO", language: "de", textForecast: "Mein Text" };
         mod.start();
+        assert.ok(logs.some(([lvl, msg]) => lvl === "INFO" && msg.includes("Deprecated config option(s)") && msg.includes("textForecast")));
         mod.showRadar = true;
         mod.currentPrecipType = "rain";
         mod.rainSummary = { isNearbyOnly: false, isOngoing: true, startsInMin: 0, durationMin: 35, continuesBeyondForecast: false };

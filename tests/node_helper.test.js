@@ -726,10 +726,29 @@ describe("node_helper.js", () => {
         assert.ok(redirectNotif);
         assert.equal(redirectNotif.payload.code, "INVALID_RESPONSE");
 
+        // Radar response missing a valid bbox when showing map triggers INVALID_RESPONSE instead of sending unrenderable grid
+        jsonErrState.config.alwaysVisible = true;
+        jsonErrState.consecutiveFailures = 2;
+        const freshNow = Date.now();
+        global.fetch = async () => ({
+            ok: true,
+            headers: new Headers({ "content-type": "application/json" }),
+            json: async () => ({
+                bbox: null,
+                radar: [makeSlot(freshNow, 0, 0, 0, false)]
+            })
+        });
+        notifications.length = 0;
+        await helper.checkWeather("json_err");
+        const badBboxNotif = notifications.find(n => n.notification === "RADAR_ERROR");
+        assert.ok(badBboxNotif);
+        assert.equal(badBboxNotif.payload.code, "INVALID_RESPONSE");
+
         helper.clearInstanceTimers(jsonErrState);
         helper.instances.delete("json_err");
 
         // After >1 hour elapsed, an hourly ERROR reminder is logged
+        global.fetch = async () => ({ ok: false, status: 502 });
         state.lastErrorLogMs = Date.now() - (61 * 60 * 1000);
         await helper.checkWeather("solo_inst");
         const errorLogsAfterHour = logs.filter(([lvl]) => lvl === "ERROR");

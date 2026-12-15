@@ -915,7 +915,17 @@ module.exports = NodeHelper.create({
                 ? this.buildRadarGridPayload(radarData, nowMs, clampedPast, clampedFuture)
                 : null;
 
-            if (analysis.rainTimeline.length === 0 || (shouldShow && (!radarGrid || radarGrid.frames.length === 0))) {
+            if (shouldShow && (!radarGrid || !isValidDwdBbox(radarGrid.bbox))) {
+                this.logOutageFailure(
+                    state,
+                    "Bright Sky radar response did not include a valid DWD bounding box.",
+                    { code: "INVALID_RESPONSE", status: null }
+                );
+                this.scheduleRetry(state);
+                return;
+            }
+
+            if (analysis.rainTimeline.length === 0 || (shouldShow && radarGrid.frames.length === 0)) {
                 this.logOutageFailure(
                     state,
                     "No radar frames matched the active time window (check system clock or DWD data freshness).",
@@ -937,6 +947,7 @@ module.exports = NodeHelper.create({
                 );
             }
 
+            const thresholdMmH = Math.max(0, Number(minPrecipitation) || 0);
             const queryDesc = viewportQuery.mode === "bbox"
                 ? `bbox(${viewportQuery.bbox.join(",")})`
                 : `distance(${viewportQuery.distanceMeters}m)`;
@@ -945,7 +956,7 @@ module.exports = NodeHelper.create({
                 : `probe(${radarData.rows}x${radarData.cols}, frames=${radarData.frames.length})`;
             this.log(
                 "DEBUG",
-                `${tag}Analysis: centerPeak=${analysis.stats.centerPeakMmH} mm/h, areaPeak(${clampedSearchRadius}km)=${analysis.stats.areaPeakMmH} mm/h, threshold=${minPrecipitation} mm/h | query=${queryDesc}, grid=${gridDesc}`,
+                `${tag}Analysis: centerPeak=${analysis.stats.centerPeakMmH} mm/h, areaPeak(${clampedSearchRadius}km)=${analysis.stats.areaPeakMmH} mm/h, threshold=${thresholdMmH} mm/h | query=${queryDesc}, grid=${gridDesc}`,
                 config
             );
 
@@ -953,19 +964,20 @@ module.exports = NodeHelper.create({
             const statusLogLevel = visibilityChanged ? "INFO" : "DEBUG";
 
             if (analysis.hasPrecipitation) {
-                const { isNearbyOnly, isOngoing, startsInMin, durationMin, peakRateMmH } = analysis.rainSummary;
+                const { isNearbyOnly, isOngoing, startsInMin, durationMin, continuesBeyondForecast, peakRateMmH } = analysis.rainSummary;
+                const durPrefix = continuesBeyondForecast ? ">" : "~";
                 const timingInfo = isNearbyOnly
                     ? `nearby within ${clampedSearchRadius} km`
-                    : (isOngoing ? `ongoing (~${durationMin} min)` : `in ~${startsInMin} min (~${durationMin} min)`);
+                    : (isOngoing ? `ongoing (${durPrefix}${durationMin} min)` : `in ~${startsInMin} min (${durPrefix}${durationMin} min)`);
                 this.log(
                     statusLogLevel,
-                    `${tag}Precipitation detected (${precipType}, ${timingInfo}, peak ${peakRateMmH} mm/h, threshold ${minPrecipitation} mm/h). Radar shown.`,
+                    `${tag}Precipitation detected (${precipType}, ${timingInfo}, peak ${peakRateMmH} mm/h, threshold ${thresholdMmH} mm/h). Radar shown.`,
                     config
                 );
             } else if (!alwaysVisible) {
                 this.log(
                     statusLogLevel,
-                    `${tag}No precipitation >= ${minPrecipitation} mm/h expected within ${clampedShowWithin} min (radius ${clampedSearchRadius} km). Radar hidden.`,
+                    `${tag}No precipitation >= ${thresholdMmH} mm/h expected within ${clampedShowWithin} min (radius ${clampedSearchRadius} km). Radar hidden.`,
                     config
                 );
             } else {
