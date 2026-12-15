@@ -192,14 +192,13 @@ module.exports = NodeHelper.create({
             : LOG_LEVELS.INFO;
 
         if (msgLevel <= configLevel) {
-            const prefix = `[${this.name || "MMM-RainRadarDWD"}] `;
             if (level === "ERROR") {
-                Log.error(prefix + message);
+                Log.error(message);
             } else if (level === "DEBUG") {
                 // Route module-level DEBUG via Log.info so MagicMirror's default global logLevel doesn't swallow it.
-                Log.info(`${prefix}[DEBUG] ${message}`);
+                Log.info(`[DEBUG] ${message}`);
             } else {
-                Log.info(prefix + message);
+                Log.info(message);
             }
         }
     },

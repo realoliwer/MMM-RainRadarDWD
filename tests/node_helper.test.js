@@ -102,9 +102,9 @@ describe("node_helper.js", () => {
         helper.log("INFO", "info-msg", cfgDebug);
         helper.log("DEBUG", "dbg-msg", cfgDebug);
         assert.deepEqual(logs, [
-            ["ERROR", "[MMM-RainRadarDWD] err-msg"],
-            ["INFO", "[MMM-RainRadarDWD] info-msg"],
-            ["INFO", "[MMM-RainRadarDWD] [DEBUG] dbg-msg"]
+            ["ERROR", "err-msg"],
+            ["INFO", "info-msg"],
+            ["INFO", "[DEBUG] dbg-msg"]
         ]);
     });
 
