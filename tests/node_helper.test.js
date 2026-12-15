@@ -712,6 +712,20 @@ describe("node_helper.js", () => {
         const jsonErrNotif = notifications.find(n => n.notification === "RADAR_ERROR");
         assert.ok(jsonErrNotif);
         assert.equal(jsonErrNotif.payload.code, "INVALID_RESPONSE");
+
+        // Blocked HTTP redirect (fetch failed + cause: unexpected redirect) classifies as INVALID_RESPONSE
+        jsonErrState.consecutiveFailures = 2;
+        global.fetch = async () => {
+            const err = new TypeError("fetch failed");
+            err.cause = new Error("unexpected redirect");
+            throw err;
+        };
+        notifications.length = 0;
+        await helper.checkWeather("json_err");
+        const redirectNotif = notifications.find(n => n.notification === "RADAR_ERROR");
+        assert.ok(redirectNotif);
+        assert.equal(redirectNotif.payload.code, "INVALID_RESPONSE");
+
         helper.clearInstanceTimers(jsonErrState);
         helper.instances.delete("json_err");
 
@@ -740,18 +754,22 @@ describe("node_helper.js", () => {
         configureInstance({ lat: 48.1351, lon: 11.5820, logLevel: "INFO" }, "second_inst");
         assert.equal(helper.formatInstanceTag("solo_inst"), "[solo_inst] ");
 
-        // updateTimer skips polling while retryTimer backoff is active, and stale outage resets updateTimer to hidden interval
+        // updateTimer skips polling while retryTimer backoff is active, avoids redundant recreates, and restores hidden interval
         let intervalFn = null;
         let lastIntervalDelay = null;
+        let setIntervalCalls = 0;
         const origSetInterval = global.setInterval;
         const origClearInterval = global.clearInterval;
-        global.setInterval = (fn, delay) => { intervalFn = fn; lastIntervalDelay = delay; return 77; };
+        global.setInterval = (fn, delay) => { setIntervalCalls++; intervalFn = fn; lastIntervalDelay = delay; return 77; };
         global.clearInterval = () => {};
         try {
             const backoffState = configureInstance({ lat: 53.5511, lon: 9.9937, updateInterval: 600000, alwaysVisible: false, logLevel: "NONE" }, "backoff_inst");
             backoffState.lastShown = true;
             helper.scheduleRegularUpdates(backoffState, true);
             assert.equal(lastIntervalDelay, 300000);
+            const callsBeforeDup = setIntervalCalls;
+            helper.scheduleRegularUpdates(backoffState, true);
+            assert.equal(setIntervalCalls, callsBeforeDup, "Same polling interval must not recreate active interval timer");
 
             let checkCalls = 0;
             const origCheck = helper.checkWeather;

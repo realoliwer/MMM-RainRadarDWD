@@ -214,6 +214,12 @@
             }
         },
 
+        getLoadingOrErrorText: function() {
+            return this.radarError && this.config.showErrorStatus
+                ? `⚠ ${this.t("ERROR_NO_DATA")} · ${this.formatErrorReason(this.radarError)}`
+                : this.t("LOADING", null, "textLoading");
+        },
+
         refreshTranslatedLabels: function() {
             if (!this.showRadar) {
                 if (this.radarError && this.config.showErrorStatus) {
@@ -240,9 +246,7 @@
                 const idx = Math.min(Math.round(this.animProgress), frames.length - 1);
                 this.updateTimeOverlay(frames[idx]);
             } else if (this.domRefs.time) {
-                this.domRefs.time.textContent = this.radarError && this.config.showErrorStatus
-                    ? `⚠ ${this.t("ERROR_NO_DATA")} · ${this.formatErrorReason(this.radarError)}`
-                    : this.t("LOADING", null, "textLoading");
+                this.domRefs.time.textContent = this.getLoadingOrErrorText();
             }
         },
 
@@ -276,6 +280,8 @@
 
             this.domRefs = {};
             this.basemapInitialized = false;
+            this.lastMapWidth = 0;
+            this.lastMapHeight = 0;
             this.resizeObserver = null;
             this.observedMapEl = null;
             this.domCheckTimer = null;
@@ -342,7 +348,7 @@
             const mapStage = el("div", "rainradar-map-stage");
             const mapEl = el("div", "rainradar-map");
             const canvasEl = el("canvas", this.config.cloudBlur > 0 ? "rainradar-canvas radar-canvas-soft" : "rainradar-canvas");
-            const timeEl = el("div", "rainradar-time", this.t("LOADING", null, "textLoading"));
+            const timeEl = el("div", "rainradar-time", this.getLoadingOrErrorText());
             Object.assign(this.domRefs, { mapStage, map: mapEl, canvas: canvasEl, time: timeEl });
 
             mapStage.appendChild(mapEl);
@@ -690,6 +696,8 @@
 
             const tileCount = lib.renderOsmBasemap(mapContainer, this.config);
             this.basemapInitialized = true;
+            this.lastMapWidth = mapContainer.clientWidth;
+            this.lastMapHeight = mapContainer.clientHeight;
             this.log(
                 "DEBUG",
                 `Basemap rendered: ${tileCount} tiles (z=${this.config.zoomLevel}, darkMode=${this.config.darkMode !== false}).`
@@ -702,15 +710,13 @@
                     this.observedMapEl = null;
                 }
                 if (!this.resizeObserver) {
-                    let lastW = mapContainer.clientWidth;
-                    let lastH = mapContainer.clientHeight;
                     this.resizeObserver = new ResizeObserver(() => {
                         if (!this.showRadar || this.isSuspended || !this.domRefs.map) return;
                         const w = this.domRefs.map.clientWidth;
                         const h = this.domRefs.map.clientHeight;
-                        if (w <= 0 || h <= 0 || (w === lastW && h === lastH)) return;
-                        lastW = w;
-                        lastH = h;
+                        if (w <= 0 || h <= 0 || (w === this.lastMapWidth && h === this.lastMapHeight)) return;
+                        this.lastMapWidth = w;
+                        this.lastMapHeight = h;
                         this.log("DEBUG", `Map container resized (${w}x${h}). Refreshing OSM tiles and radar canvas.`);
                         lib.renderOsmBasemap(this.domRefs.map, this.config);
                         if (this.renderer && this.domRefs.canvas && this.renderer.radarBbox) {
@@ -736,13 +742,25 @@
                 return;
             }
 
-            let didInitBasemap = false;
+            let didRefreshLayout = false;
             if (!this.basemapInitialized) {
-                if (!this.domRefs.map) {
-                    this.log("DEBUG", "Map container not in DOM yet. Skipping initialization.");
+                if (!this.isMapAttached()) {
+                    this.log("DEBUG", "Map container not in DOM yet. Waiting for DOM attachment.");
+                    if (!this.domCheckTimer) this.waitForMapContainer();
                     return;
                 }
-                didInitBasemap = this.initBasemapAndObserver();
+                didRefreshLayout = this.initBasemapAndObserver();
+            } else if (this.domRefs.map) {
+                const w = this.domRefs.map.clientWidth;
+                const h = this.domRefs.map.clientHeight;
+                if (w > 0 && h > 0 && (w !== this.lastMapWidth || h !== this.lastMapHeight)) {
+                    this.lastMapWidth = w;
+                    this.lastMapHeight = h;
+                    this.log("DEBUG", `Map container size changed while suspended (${w}x${h}). Refreshing OSM tiles and radar canvas.`);
+                    lib.renderOsmBasemap(this.domRefs.map, this.config);
+                    if (this.renderer) this.renderer.pixelToCol = null;
+                    didRefreshLayout = true;
+                }
             }
 
             if (this.pendingRadarGrid && this.renderer) {
@@ -762,7 +780,7 @@
 
             const frames = this.renderer ? this.renderer.radarFrames : [];
             if (frames.length > 0) {
-                if (didInitBasemap && this.domRefs.canvas && this.renderer.radarBbox) {
+                if (didRefreshLayout && this.domRefs.canvas && this.renderer.radarBbox) {
                     this.renderer.buildProjectionLut(this.domRefs.canvas, this.domRefs.map);
                     this.lastDisplayedFrameIdx = -1;
                     this.renderFrameAt(this.animProgress);
@@ -773,6 +791,8 @@
                     const idx = Math.min(Math.round(this.animProgress), frames.length - 1);
                     this.updateTimeOverlay(frames[idx]);
                 }
+            } else if (this.domRefs.time) {
+                this.domRefs.time.textContent = this.getLoadingOrErrorText();
             }
         },
 
@@ -850,6 +870,8 @@
             // Keep existing map tiles in place during updateDom(500) fade-out; MagicMirror replaces the DOM afterwards.
             this.domRefs = {};
             this.basemapInitialized = false;
+            this.lastMapWidth = 0;
+            this.lastMapHeight = 0;
             this.animProgress = 0;
             this.lastDisplayedFrameIdx = -1;
         },

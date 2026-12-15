@@ -891,7 +891,7 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         assert.ok(mod.domRefs.errorBox);
         assert.equal(mod.domRefs.errorReason.textContent, "Keine DWD-Radardaten verfügbar");
 
-        // 6) Visible radar still in loading state (0 frames) surfaces RADAR_ERROR and survives refreshTranslatedLabels
+        // 6) Visible radar still in loading state (0 frames) surfaces RADAR_ERROR and survives refreshTranslatedLabels & getDom
         const { mod: loadingMod, logs: loadingLogs } = createModuleHarness("de");
         loadingMod.config = { logLevel: "ERROR", alwaysVisible: true, showErrorStatus: true };
         loadingMod.start();
@@ -906,6 +906,16 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         loadingMod.refreshTranslatedLabels();
         assert.ok(loadingMod.domRefs.time.textContent.includes("Keine aktuellen Daten"));
         assert.ok(loadingMod.domRefs.time.textContent.includes("HTTP 500"));
+        loadingMod.updateDom();
+        assert.ok(loadingMod.domRefs.time.textContent.includes("Keine aktuellen Daten"));
+
+        // Detached DOM guard: applyRadarUpdate waits for DOM attachment instead of initializing on detached element
+        loadingMod.domRefs.map.isConnected = false;
+        loadingMod.applyRadarUpdate();
+        assert.equal(loadingMod.basemapInitialized, false);
+        assert.ok(loadingMod.domCheckTimer);
+        loadingMod.clearDomCheckTimer();
+        loadingMod.domRefs.map.isConnected = true;
 
         // Invalid bbox grid is rejected atomically by ingestGrid and logs an ERROR
         loadingMod.pendingRadarGrid = {
@@ -917,6 +927,22 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         loadingMod.applyRadarUpdate();
         assert.equal(loadingMod.renderer.radarFrames.length, 0);
         assert.ok(loadingLogs.some(([lvl, msg]) => lvl === "ERROR" && msg.includes("Rejected invalid radar grid")));
+
+        // Resize occurring while suspended is detected and applied on resume()
+        loadingMod.pendingRadarGrid = {
+            bbox: [303, 542, 305, 544],
+            rows: 3,
+            cols: 3,
+            frames: [{ timestamp: new Date(baseMs).toISOString(), mins: 0, b64: "AAk=" }]
+        };
+        loadingMod.applyRadarUpdate();
+        const prevCanvasH = loadingMod.renderer.canvasHeight;
+        loadingMod.suspend();
+        loadingMod.domRefs.map.clientHeight = 200;
+        loadingMod.resume();
+        assert.equal(loadingMod.lastMapHeight, 200);
+        assert.notEqual(loadingMod.renderer.canvasHeight, prevCanvasH);
+        loadingMod.stopAnimation();
 
         // 7) showErrorStatus: false suppresses RADAR_ERROR completely
         const { mod: silentMod } = createModuleHarness("en");

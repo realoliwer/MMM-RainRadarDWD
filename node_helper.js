@@ -46,9 +46,11 @@ function parseValidCoordinate(value, min, max) {
 
 function classifyError(error) {
     const msg = typeof error?.message === "string" ? error.message : "";
+    const causeMsg = typeof error?.cause?.message === "string" ? error.cause.message : "";
     const httpMatch = msg.match(/status (\d{3})/);
     if (httpMatch) return { code: "API_HTTP", status: Number(httpMatch[1]) };
     if (error?.name === "TimeoutError" || /timeout|aborted/i.test(msg)) return { code: "TIMEOUT", status: null };
+    if (/redirect/i.test(msg) || /redirect/i.test(causeMsg)) return { code: "INVALID_RESPONSE", status: null };
     if (/fetch failed|enotfound|econnrefused|econnreset|etimedout|network/i.test(msg)) return { code: "NETWORK", status: null };
     if (
         error instanceof SyntaxError
@@ -93,6 +95,7 @@ module.exports = NodeHelper.create({
                 instanceId: key,
                 config: null,
                 updateTimer: null,
+                updateIntervalMs: null,
                 retryTimer: null,
                 retryAttempts: 0,
                 consecutiveFailures: 0,
@@ -113,6 +116,7 @@ module.exports = NodeHelper.create({
             clearInterval(state.updateTimer);
             state.updateTimer = null;
         }
+        state.updateIntervalMs = null;
         if (state.retryTimer) {
             clearTimeout(state.retryTimer);
             state.retryTimer = null;
@@ -227,21 +231,25 @@ module.exports = NodeHelper.create({
 
             this.clearInstanceTimers(state);
             this.checkWeather(state.instanceId);
-            this.scheduleRegularUpdates(state, false);
+            this.scheduleRegularUpdates(state, Boolean(alwaysVisible));
         }
     },
 
     scheduleRegularUpdates: function(state, isVisible) {
         if (!this.isInstanceActive(state)) return;
-        if (state.updateTimer) {
-            clearInterval(state.updateTimer);
-        }
         const configuredInterval = Math.min(
             Math.max(Number(state.config?.updateInterval) || 600000, 60000),
             MAX_UPDATE_INTERVAL_MS
         );
         // When the radar is visible, cap polling at 5 minutes to stay aligned with DWD 5-min updates.
         const interval = isVisible ? Math.min(configuredInterval, VISIBLE_POLL_INTERVAL_MS) : configuredInterval;
+        if (state.updateTimer && state.updateIntervalMs === interval) {
+            return;
+        }
+        if (state.updateTimer) {
+            clearInterval(state.updateTimer);
+        }
+        state.updateIntervalMs = interval;
         const tag = this.formatInstanceTag(state.instanceId);
         this.log("DEBUG", `${tag}Polling interval set to ${Math.round(interval / 1000)}s (visible=${isVisible}).`, state.config);
         state.updateTimer = setInterval(() => {
