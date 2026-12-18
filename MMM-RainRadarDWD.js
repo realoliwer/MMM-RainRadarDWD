@@ -982,6 +982,8 @@
             this.lastMapHeight = 0;
             this.animProgress = 0;
             this.lastDisplayedFrameIdx = -1;
+            this.lastTimelineColor = null;
+            this.lastTimelineTransform = null;
         },
 
         getExpectedPrecipText: function() {
@@ -1068,7 +1070,7 @@
             this.updateTimeline(progressFloat);
         },
 
-        scheduleNextFrame: function() {
+        scheduleNextFrame: function(lastRenderCostMs = 0) {
             const frames = this.renderer ? this.renderer.radarFrames : [];
             if (frames.length === 0 || this.isAnimationPaused() || !this.showRadar) {
                 this.animationTimer = null;
@@ -1121,6 +1123,8 @@
             const targetFps = Math.round(parseConfigNumber(this.config.animationFps, DEFAULT_ANIMATION_FPS, 1, 30));
             const tickMs = Math.max(33, Math.round(1000 / targetFps));
             const maxStepDt = Math.max(250, tickMs * 2);
+            const safeCost = Number.isFinite(lastRenderCostMs) && lastRenderCostMs > 0 ? Math.min(tickMs, lastRenderCostMs) : 0;
+            const initialDelay = Math.max(10, Math.round(tickMs - safeCost));
 
             const scheduleTick = (delayMs) => {
                 this.animationTimer = setTimeout(() => {
@@ -1143,12 +1147,14 @@
                     const dt = Math.min(maxStepDt, elapsed);
                     this.lastTickMs = now;
                     this.animProgress = Math.min(maxIdx, this.animProgress + (dt / segmentMs));
+                    const renderStart = getMonotonicMs();
                     this.renderFrameAt(this.animProgress);
-                    this.scheduleNextFrame();
+                    const renderCost = Math.max(0, getMonotonicMs() - renderStart);
+                    this.scheduleNextFrame(renderCost);
                 }, delayMs);
             };
 
-            scheduleTick(tickMs);
+            scheduleTick(initialDelay);
         },
 
         startAnimation: function(resetToFirst = true) {

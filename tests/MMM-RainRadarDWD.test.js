@@ -54,7 +54,8 @@ function createFakeEl(tag, putImageCalls) {
     if (tag.toLowerCase() === "canvas") {
         el.getContext = () => ({
             createImageData: (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
-            putImageData: (imgData, x, y) => { putImageCalls.push({ imgData, x, y }); }
+            clearRect: (x, y, w, h) => { putImageCalls.push({ cleared: true, x, y, w, h }); },
+            putImageData: (imgData, x, y, dx, dy, dw, dh) => { putImageCalls.push({ imgData, x, y, dx, dy, dw, dh }); }
         });
     }
 
@@ -438,9 +439,10 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         assert.ok(Math.abs(gapRen.motionVectors[1].dx - 4) < 0.3, `10-min gap pair should stay ~4, got ${gapRen.motionVectors[1].dx}`);
         assert.ok(Math.abs(gapRen.motionVectors[2].dx - 2) < 0.2, `5-min pair after gap should stay ~2, got ${gapRen.motionVectors[2].dx}`);
 
-        // Canvas rendered non-empty colored pixels inside rain blob + transparent sky outside
+        // Canvas rendered non-empty colored pixels inside rain blob + transparent sky outside, with dirty-rect upload
         assert.ok(putImageCalls.length >= 1);
-        const data = putImageCalls[0].imgData.data;
+        const firstUpload = putImageCalls[0];
+        const data = firstUpload.imgData.data;
         let colored = 0;
         let transparent = 0;
         for (let i = 3; i < data.length; i += 4) {
@@ -449,6 +451,41 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         }
         assert.ok(colored > 50);
         assert.ok(transparent > 50);
+        assert.ok(firstUpload.dw > 0 && firstUpload.dh > 0 && (firstUpload.dw < mod.domRefs.canvas.width || firstUpload.dh < mod.domRefs.canvas.height),
+            "Localized rain blob should upload a tight dirty rect smaller than the full canvas");
+
+        // Re-rendering identical progress skips redundant GPU putImageData upload completely
+        const callsBeforeSame = putImageCalls.length;
+        mod.renderer.renderAtProgress(0, mod.domRefs.canvas);
+        assert.equal(putImageCalls.length, callsBeforeSame, "Identical frame must skip redundant putImageData");
+
+        // Dry-frame transition clears once, then skips subsequent dry frames with 0 GPU uploads
+        const dryCanvas = createFakeEl("canvas", putImageCalls);
+        const dryRen = new context.MMMRainRadarDWD.RadarCanvasRenderer({
+            lat: 53.5511, lon: 9.9937, zoomLevel: 9, width: "350px", height: "350px",
+            radarOpacity: 0.7, cloudBlur: 0, smoothAnimation: true
+        });
+        const dryB64 = makeByteRleBase64(lSize, lSize, () => 0);
+        dryRen.ingestGrid({
+            bbox: [284, 523, 284 + lSize - 1, 523 + lSize - 1],
+            rows: lSize,
+            cols: lSize,
+            scale: 1,
+            frames: [
+                { timestamp: new Date(baseMs).toISOString(), mins: 0, b64: lightFrameA },
+                { timestamp: new Date(baseMs + 5 * 60000).toISOString(), mins: 5, b64: dryB64 },
+                { timestamp: new Date(baseMs + 10 * 60000).toISOString(), mins: 10, b64: dryB64 }
+            ]
+        }, dryCanvas, mod.domRefs.map);
+        const beforeDryTest = putImageCalls.length;
+        dryRen.renderAtProgress(0, dryCanvas);
+        assert.equal(putImageCalls.length, beforeDryTest + 1);
+        dryRen.renderAtProgress(1, dryCanvas);
+        assert.equal(putImageCalls.length, beforeDryTest + 2);
+        assert.equal(putImageCalls[putImageCalls.length - 1].cleared, true);
+        dryRen.renderAtProgress(1.5, dryCanvas);
+        dryRen.renderAtProgress(2, dryCanvas);
+        assert.equal(putImageCalls.length, beforeDryTest + 2, "Subsequent dry frames must perform 0 GPU uploads");
 
         // Smooth timer-paced loop (no 60Hz rAF spin), cancelled on suspend/PIR/screen-off, resumed on wake
         assert.equal(scheduledRafs.length, 0, "Smooth animation must not spin requestAnimationFrame at 60Hz");

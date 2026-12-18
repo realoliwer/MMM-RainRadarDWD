@@ -490,6 +490,29 @@
     }
 
     /**
+     * Finds the tight grid-space bounding box containing any cell above the visible
+     * threshold (> 0.06 mm/h), or returns null if the entire frame is dry.
+     */
+    function computeGridBounds(grid, rows, cols) {
+        let minRow = rows;
+        let maxRow = -1;
+        let minCol = cols;
+        let maxCol = -1;
+        for (let r = 0; r < rows; r++) {
+            const rowOff = r * cols;
+            for (let c = 0; c < cols; c++) {
+                if (grid[rowOff + c] > 0.06) {
+                    if (r < minRow) minRow = r;
+                    if (r > maxRow) maxRow = r;
+                    if (c < minCol) minCol = c;
+                    if (c > maxCol) maxCol = c;
+                }
+            }
+        }
+        return maxRow >= minRow ? { minRow, maxRow, minCol, maxCol } : null;
+    }
+
+    /**
      * Per-instance Canvas renderer holding isolated projection LUTs, frame buffers, and motion vectors.
      */
     class RadarCanvasRenderer {
@@ -502,11 +525,14 @@
             this.radarFrames = [];
             this.motionVectors = [];
             this.colorLut = buildColorLut(config.radarOpacity);
+            this.colorLut32 = new Uint32Array(this.colorLut.buffer, this.colorLut.byteOffset, LUT_SIZE);
             this.canvasWidth = 0;
             this.canvasHeight = 0;
             this.pixelToCol = null;
             this.pixelToRow = null;
             this.imageData = null;
+            this.imageData32 = null;
+            this.hasRenderedPixels = false;
         }
 
         buildProjectionLut(canvasEl, mapContainer) {
@@ -535,6 +561,11 @@
             this.imageData = ctx && typeof ctx.createImageData === "function"
                 ? ctx.createImageData(canvasW, canvasH)
                 : { width: canvasW, height: canvasH, data: new Uint8ClampedArray(totalPixels * 4) };
+            this.imageData32 = this.imageData && this.imageData.data && this.imageData.data.buffer
+                && (this.imageData.data.byteOffset % 4 === 0)
+                ? new Uint32Array(this.imageData.data.buffer, this.imageData.data.byteOffset, totalPixels)
+                : null;
+            this.hasRenderedPixels = false;
 
             const centerLon = parseFiniteNumber(this.config.lon, 9.9937, -180, 180);
             const centerLat = parseFiniteNumber(this.config.lat, 53.5511, -85.0511, 85.0511);
@@ -604,6 +635,7 @@
             this.gridCols = cols;
             this.gridScale = safeScale;
             this.colorLut = buildColorLut(this.config.radarOpacity);
+            this.colorLut32 = new Uint32Array(this.colorLut.buffer, this.colorLut.byteOffset, LUT_SIZE);
 
             const useDiscreteStep = !this.config.smoothAnimation;
             const rawStep = parseFiniteNumber(this.config.frameStep, 10, 5, 60);
@@ -623,7 +655,8 @@
                 return {
                     time: new Date(frame.timestamp),
                     mins: Number(frame.mins),
-                    grid: smoothed
+                    grid: smoothed,
+                    bounds: computeGridBounds(smoothed, rows, cols)
                 };
             });
 
@@ -666,22 +699,51 @@
 
             const ctx = canvasEl && typeof canvasEl.getContext === "function" ? canvasEl.getContext("2d") : null;
             if (ctx && this.pixelToCol && this.pixelToRow && this.imageData) {
-                if (this.canvasWidth > 0 && this.canvasHeight > 0
-                    && (canvasEl.width !== this.canvasWidth || canvasEl.height !== this.canvasHeight)) {
-                    canvasEl.width = this.canvasWidth;
-                    canvasEl.height = this.canvasHeight;
+                const w = this.canvasWidth;
+                const h = this.canvasHeight;
+                const canvasResized = w > 0 && h > 0 && (canvasEl.width !== w || canvasEl.height !== h);
+                if (canvasResized) {
+                    canvasEl.width = w;
+                    canvasEl.height = h;
                 }
-                const gridA = this.radarFrames[idxA].grid;
-                const gridB = this.radarFrames[idxB].grid;
+
+                const frameA = this.radarFrames[idxA];
+                const frameB = this.radarFrames[idxB];
+                const isMorphed = frac > 0.001 && idxA !== idxB;
+                const bA = frameA.bounds;
+                const bB = isMorphed ? frameB.bounds : null;
+
+                // Fast path: both frames are completely dry -> skip pixel loop and GPU upload
+                if (!bA && !bB) {
+                    if (this.hasRenderedPixels) {
+                        if (this.imageData32) {
+                            this.imageData32.fill(0);
+                        } else {
+                            this.imageData.data.fill(0);
+                        }
+                        if (!canvasResized) {
+                            if (typeof ctx.clearRect === "function") {
+                                ctx.clearRect(0, 0, w, h);
+                            } else if (typeof ctx.putImageData === "function") {
+                                ctx.putImageData(this.imageData, 0, 0);
+                            }
+                        }
+                        this.hasRenderedPixels = false;
+                    }
+                    return Math.min(Math.round(clamped), total - 1);
+                }
+
+                const gridA = frameA.grid;
+                const gridB = frameB.grid;
                 const rows = this.gridRows;
                 const cols = this.gridCols;
                 const data = this.imageData.data;
+                const data32 = this.imageData32;
                 const lut = this.colorLut;
+                const lut32 = this.colorLut32;
                 const invMax = 1 / LUT_MAX_MMH;
                 const lutMaxIdx = LUT_SIZE - 1;
-                const totalPixels = this.canvasWidth * this.canvasHeight;
 
-                const isMorphed = frac > 0.001 && idxA !== idxB;
                 const mv = isMorphed && this.motionVectors[idxA] ? this.motionVectors[idxA] : { dx: 0, dy: 0 };
                 const shiftAx = -frac * mv.dx;
                 const shiftAy = -frac * mv.dy;
@@ -693,99 +755,176 @@
                 const pCol = this.pixelToCol;
                 const pRow = this.pixelToRow;
 
-                for (let i = 0; i < totalPixels; i++) {
-                    const col = pCol[i];
-                    const row = pRow[i];
-                    let rate = 0;
+                // Union of active rain grid bounds (expanded for bilinear 2x2 stencil and motion shift)
+                let activeMinCol = Infinity;
+                let activeMaxCol = -Infinity;
+                let activeMinRow = Infinity;
+                let activeMaxRow = -Infinity;
+                if (bA) {
+                    const sX = isMorphed ? shiftAx : 0;
+                    const sY = isMorphed ? shiftAy : 0;
+                    activeMinCol = Math.min(activeMinCol, bA.minCol - 1 - sX);
+                    activeMaxCol = Math.max(activeMaxCol, bA.maxCol + 1 - sX);
+                    activeMinRow = Math.min(activeMinRow, bA.minRow - 1 - sY);
+                    activeMaxRow = Math.max(activeMaxRow, bA.maxRow + 1 - sY);
+                }
+                if (bB) {
+                    activeMinCol = Math.min(activeMinCol, bB.minCol - 1 - shiftBx);
+                    activeMaxCol = Math.max(activeMaxCol, bB.maxCol + 1 - shiftBx);
+                    activeMinRow = Math.min(activeMinRow, bB.minRow - 1 - shiftBy);
+                    activeMaxRow = Math.max(activeMaxRow, bB.maxRow + 1 - shiftBy);
+                }
 
-                    if (isMorphed) {
-                        const ca = col + shiftAx;
-                        const ra = row + shiftAy;
-                        let va = 0;
-                        if (ca >= 0 && ra >= 0 && ca <= maxCol && ra <= maxRow) {
-                            const c0 = ca | 0;
-                            const r0 = ra | 0;
-                            const c1 = c0 < maxCol ? c0 + 1 : c0;
-                            const r1 = r0 < maxRow ? r0 + 1 : r0;
-                            const fc = ca - c0;
-                            const fr = ra - r0;
-                            const row0 = r0 * cols;
-                            const row1 = r1 * cols;
-                            const v00 = gridA[row0 + c0];
-                            const v10 = gridA[row0 + c1];
-                            const v01 = gridA[row1 + c0];
-                            const v11 = gridA[row1 + c1];
-                            if (v00 > 0 || v10 > 0 || v01 > 0 || v11 > 0) {
-                                const top = v00 + (v10 - v00) * fc;
-                                const bot = v01 + (v11 - v01) * fc;
-                                va = top + (bot - top) * fr;
+                let dirtyMinX = w;
+                let dirtyMinY = h;
+                let dirtyMaxX = -1;
+                let dirtyMaxY = -1;
+                let anyNonZero = false;
+
+                for (let py = 0; py < h; py++) {
+                    const rowBase = py * w;
+                    for (let px = 0; px < w; px++) {
+                        const i = rowBase + px;
+                        const col = pCol[i];
+                        const row = pRow[i];
+                        let rate = 0;
+
+                        if (col >= activeMinCol && col <= activeMaxCol && row >= activeMinRow && row <= activeMaxRow) {
+                            if (isMorphed) {
+                                let va = 0;
+                                if (bA) {
+                                    const ca = col + shiftAx;
+                                    const ra = row + shiftAy;
+                                    if (ca >= 0 && ra >= 0 && ca <= maxCol && ra <= maxRow) {
+                                        const c0 = ca | 0;
+                                        const r0 = ra | 0;
+                                        const c1 = c0 < maxCol ? c0 + 1 : c0;
+                                        const r1 = r0 < maxRow ? r0 + 1 : r0;
+                                        const fc = ca - c0;
+                                        const fr = ra - r0;
+                                        const row0 = r0 * cols;
+                                        const row1 = r1 * cols;
+                                        const v00 = gridA[row0 + c0];
+                                        const v10 = gridA[row0 + c1];
+                                        const v01 = gridA[row1 + c0];
+                                        const v11 = gridA[row1 + c1];
+                                        if (v00 > 0 || v10 > 0 || v01 > 0 || v11 > 0) {
+                                            const top = v00 + (v10 - v00) * fc;
+                                            const bot = v01 + (v11 - v01) * fc;
+                                            va = top + (bot - top) * fr;
+                                        }
+                                    }
+                                }
+
+                                let vb = 0;
+                                if (bB) {
+                                    const cb = col + shiftBx;
+                                    const rb = row + shiftBy;
+                                    if (cb >= 0 && rb >= 0 && cb <= maxCol && rb <= maxRow) {
+                                        const c0 = cb | 0;
+                                        const r0 = rb | 0;
+                                        const c1 = c0 < maxCol ? c0 + 1 : c0;
+                                        const r1 = r0 < maxRow ? r0 + 1 : r0;
+                                        const fc = cb - c0;
+                                        const fr = rb - r0;
+                                        const row0 = r0 * cols;
+                                        const row1 = r1 * cols;
+                                        const v00 = gridB[row0 + c0];
+                                        const v10 = gridB[row0 + c1];
+                                        const v01 = gridB[row1 + c0];
+                                        const v11 = gridB[row1 + c1];
+                                        if (v00 > 0 || v10 > 0 || v01 > 0 || v11 > 0) {
+                                            const top = v00 + (v10 - v00) * fc;
+                                            const bot = v01 + (v11 - v01) * fc;
+                                            vb = top + (bot - top) * fr;
+                                        }
+                                    }
+                                }
+
+                                rate = invFrac * va + frac * vb;
+                            } else if (col >= 0 && row >= 0 && col <= maxCol && row <= maxRow) {
+                                const c0 = col | 0;
+                                const r0 = row | 0;
+                                const c1 = c0 < maxCol ? c0 + 1 : c0;
+                                const r1 = r0 < maxRow ? r0 + 1 : r0;
+                                const fc = col - c0;
+                                const fr = row - r0;
+                                const row0 = r0 * cols;
+                                const row1 = r1 * cols;
+                                const v00 = gridA[row0 + c0];
+                                const v10 = gridA[row0 + c1];
+                                const v01 = gridA[row1 + c0];
+                                const v11 = gridA[row1 + c1];
+                                if (v00 > 0 || v10 > 0 || v01 > 0 || v11 > 0) {
+                                    const top = v00 + (v10 - v00) * fc;
+                                    const bot = v01 + (v11 - v01) * fc;
+                                    rate = top + (bot - top) * fr;
+                                }
                             }
                         }
 
-                        const cb = col + shiftBx;
-                        const rb = row + shiftBy;
-                        let vb = 0;
-                        if (cb >= 0 && rb >= 0 && cb <= maxCol && rb <= maxRow) {
-                            const c0 = cb | 0;
-                            const r0 = rb | 0;
-                            const c1 = c0 < maxCol ? c0 + 1 : c0;
-                            const r1 = r0 < maxRow ? r0 + 1 : r0;
-                            const fc = cb - c0;
-                            const fr = rb - r0;
-                            const row0 = r0 * cols;
-                            const row1 = r1 * cols;
-                            const v00 = gridB[row0 + c0];
-                            const v10 = gridB[row0 + c1];
-                            const v01 = gridB[row1 + c0];
-                            const v11 = gridB[row1 + c1];
-                            if (v00 > 0 || v10 > 0 || v01 > 0 || v11 > 0) {
-                                const top = v00 + (v10 - v00) * fc;
-                                const bot = v01 + (v11 - v01) * fc;
-                                vb = top + (bot - top) * fr;
+                        if (data32) {
+                            let nextPx = 0;
+                            if (rate > 0.06) {
+                                const norm = rate >= LUT_MAX_MMH ? 1 : Math.sqrt(rate * invMax);
+                                nextPx = lut32[Math.round(norm * lutMaxIdx)];
+                                anyNonZero = true;
+                            }
+                            if (data32[i] !== nextPx) {
+                                data32[i] = nextPx;
+                                if (px < dirtyMinX) dirtyMinX = px;
+                                if (px > dirtyMaxX) dirtyMaxX = px;
+                                if (py < dirtyMinY) dirtyMinY = py;
+                                if (py > dirtyMaxY) dirtyMaxY = py;
+                            }
+                        } else {
+                            const outOff = i * 4;
+                            if (rate <= 0.06) {
+                                if (data[outOff + 3] !== 0) {
+                                    data[outOff] = 0;
+                                    data[outOff + 1] = 0;
+                                    data[outOff + 2] = 0;
+                                    data[outOff + 3] = 0;
+                                    if (px < dirtyMinX) dirtyMinX = px;
+                                    if (px > dirtyMaxX) dirtyMaxX = px;
+                                    if (py < dirtyMinY) dirtyMinY = py;
+                                    if (py > dirtyMaxY) dirtyMaxY = py;
+                                }
+                            } else {
+                                const norm = rate >= LUT_MAX_MMH ? 1 : Math.sqrt(rate * invMax);
+                                const lutOff = Math.round(norm * lutMaxIdx) * 4;
+                                anyNonZero = true;
+                                if (data[outOff] !== lut[lutOff] || data[outOff + 1] !== lut[lutOff + 1]
+                                    || data[outOff + 2] !== lut[lutOff + 2] || data[outOff + 3] !== lut[lutOff + 3]) {
+                                    data[outOff] = lut[lutOff];
+                                    data[outOff + 1] = lut[lutOff + 1];
+                                    data[outOff + 2] = lut[lutOff + 2];
+                                    data[outOff + 3] = lut[lutOff + 3];
+                                    if (px < dirtyMinX) dirtyMinX = px;
+                                    if (px > dirtyMaxX) dirtyMaxX = px;
+                                    if (py < dirtyMinY) dirtyMinY = py;
+                                    if (py > dirtyMaxY) dirtyMaxY = py;
+                                }
                             }
                         }
-
-                        rate = invFrac * va + frac * vb;
-                    } else if (col >= 0 && row >= 0 && col <= maxCol && row <= maxRow) {
-                        const c0 = col | 0;
-                        const r0 = row | 0;
-                        const c1 = c0 < maxCol ? c0 + 1 : c0;
-                        const r1 = r0 < maxRow ? r0 + 1 : r0;
-                        const fc = col - c0;
-                        const fr = row - r0;
-                        const row0 = r0 * cols;
-                        const row1 = r1 * cols;
-                        const v00 = gridA[row0 + c0];
-                        const v10 = gridA[row0 + c1];
-                        const v01 = gridA[row1 + c0];
-                        const v11 = gridA[row1 + c1];
-                        if (v00 > 0 || v10 > 0 || v01 > 0 || v11 > 0) {
-                            const top = v00 + (v10 - v00) * fc;
-                            const bot = v01 + (v11 - v01) * fc;
-                            rate = top + (bot - top) * fr;
-                        }
-                    }
-
-                    const outOff = i * 4;
-                    if (rate <= 0.06) {
-                        if (data[outOff + 3] !== 0) {
-                            data[outOff] = 0;
-                            data[outOff + 1] = 0;
-                            data[outOff + 2] = 0;
-                            data[outOff + 3] = 0;
-                        }
-                    } else {
-                        const norm = rate >= LUT_MAX_MMH ? 1 : Math.sqrt(rate * invMax);
-                        const lutOff = Math.round(norm * lutMaxIdx) * 4;
-                        data[outOff] = lut[lutOff];
-                        data[outOff + 1] = lut[lutOff + 1];
-                        data[outOff + 2] = lut[lutOff + 2];
-                        data[outOff + 3] = lut[lutOff + 3];
                     }
                 }
 
+                this.hasRenderedPixels = anyNonZero;
                 if (typeof ctx.putImageData === "function") {
-                    ctx.putImageData(this.imageData, 0, 0);
+                    if (canvasResized && anyNonZero) {
+                        ctx.putImageData(this.imageData, 0, 0);
+                    } else if (dirtyMaxX >= dirtyMinX) {
+                        ctx.putImageData(
+                            this.imageData,
+                            0,
+                            0,
+                            dirtyMinX,
+                            dirtyMinY,
+                            dirtyMaxX - dirtyMinX + 1,
+                            dirtyMaxY - dirtyMinY + 1
+                        );
+                    }
                 }
             }
 
@@ -802,6 +941,8 @@
             this.pixelToCol = null;
             this.pixelToRow = null;
             this.imageData = null;
+            this.imageData32 = null;
+            this.hasRenderedPixels = false;
         }
     }
 

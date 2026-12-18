@@ -168,6 +168,13 @@ Configuration with all parameters and short explanation (see also table below):
 
 </details>
 
+## Performance Tips (Raspberry Pi & Low-Power Hardware)
+
+The radar canvas is tuned for low GPU usage by default (`animationFps: 15`, compact internal canvas, dirty-rect uploads, dry-frame skipping, and automatic pause when PIR/screen-off notifications like `USER_PRESENCE` or `SCREEN_OFF` arrive). If you run MagicMirror² on older or lower-power hardware (such as a Raspberry Pi Zero 2 W or Pi 3) and notice elevated `electron --type=gpu-process` CPU usage while the radar is visible:
+
+* **Lower the frame rate:** Set `animationFps: 8` or `10` (still smooth for slow-moving clouds, noticeably less GPU load).
+* **Or switch to discrete stepping:** Set `smoothAnimation: false` (updates the canvas only once per `animationSpeed` interval, near-zero GPU load).
+
 ## Zoom Levels Reference
 
 Web Mercator uses a logarithmic scale for zoom levels (wide country zooms `4–6` automatically cover Germany via downsampled Bright Sky radar boxes):
