@@ -172,6 +172,7 @@ Configuration with all parameters and short explanation (see also table below):
 
 The radar canvas is tuned for low GPU usage by default (`animationFps: 15`, compact internal canvas, dirty-rect uploads, dry-frame skipping, and automatic pause when PIR/screen-off notifications like `USER_PRESENCE` or `SCREEN_OFF` arrive). If you run MagicMirror² on older or lower-power hardware (such as a Raspberry Pi Zero 2 W or Pi 3) and notice elevated `electron --type=gpu-process` CPU usage while the radar is visible:
 
+* **Check GPU acceleration:** On Raspberry Pi, make sure Electron hardware acceleration is enabled (`ELECTRON_ENABLE_GPU=1` — when set to `0`, software rendering in `gpu-process` causes high CPU load for any Canvas animation).
 * **Lower the frame rate:** Set `animationFps: 8` or `10` (still smooth for slow-moving clouds, noticeably less GPU load).
 * **Or switch to discrete stepping:** Set `smoothAnimation: false` (updates the canvas only once per `animationSpeed` interval, near-zero GPU load).
 

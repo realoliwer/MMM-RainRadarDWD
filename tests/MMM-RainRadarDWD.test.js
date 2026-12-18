@@ -539,11 +539,16 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         assert.equal(sentSockets.filter(s => s.n === "CLIENT_DEBUG").length, 0);
         mod.config.logLevel = "DEBUG";
         mod.renderFrameAt(0.25);
+        // Repeated unchanged USER_PRESENCE:true must NOT spam DEBUG logs
+        const countBeforeNoopPir = sentSockets.filter(s => s.n === "CLIENT_DEBUG").length;
+        mod.notificationReceived("USER_PRESENCE", true);
+        mod.notificationReceived("USER_PRESENCE", true);
+        assert.equal(sentSockets.filter(s => s.n === "CLIENT_DEBUG").length, countBeforeNoopPir, "Unchanged USER_PRESENCE:true must not spam DEBUG logs");
         mod.notificationReceived("USER_PRESENCE", false);
         mod.notificationReceived("MMM_PIR_CUSTOM", { active: false });
         const debugMsgs = sentSockets.filter(s => s.n === "CLIENT_DEBUG").map(s => s.p.message);
         assert.ok(debugMsgs.some(m => m.includes("[Perf]") && m.includes("gpuUploads=")), "Pause should flush [Perf] telemetry in DEBUG mode");
-        assert.ok(debugMsgs.some(m => m.includes("[PIR]") && m.includes("USER_PRESENCE")), "Handled PIR notification should log in DEBUG mode");
+        assert.ok(debugMsgs.some(m => m.includes("[PIR]") && m.includes("USER_PRESENCE")), "State-changing PIR notification should log in DEBUG mode");
         assert.ok(debugMsgs.some(m => m.includes("[PIR]") && m.includes("MMM_PIR_CUSTOM") && m.includes("handled=false")), "Unknown PIR-like notification should still be visible in DEBUG mode");
         mod.notificationReceived("USER_PRESENCE", true);
         mod.config.logLevel = "NONE";

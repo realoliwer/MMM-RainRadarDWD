@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file.
 
 
-## [2.0.0] - Unreleased
+## [2.0.0] - 2026-12-18
 ### What's New (User-Facing)
 - **Fluid, Pixel-Free Cloud Animation:** Rain and snow clouds now glide smoothly across the map without blocky pixel edges or cross-fade flickering (`smoothAnimation: true`).
 - **Real Precipitation Countdown:** Shows when precipitation starts at your exact location and how long it will last (e.g., `Rain in ~15 Min (~40 Min)` / `Regen aktuell (~35 Min)`), or `Rain nearby (≤5 km)` / `Regen in der Nähe (≤5 km)` when a shower is only passing within your `rainSearchRadius`.

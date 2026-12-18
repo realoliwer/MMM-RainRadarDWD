@@ -978,6 +978,7 @@
         },
 
         notificationReceived: function(notification, payload) {
+            const prevScreenOff = this.isScreenOff;
             let handled = false;
             if (notification === "USER_PRESENCE") {
                 if (payload === false || payload === 0 || payload === "false") {
@@ -1003,7 +1004,8 @@
                 }
             }
 
-            if (this.isDebugLogging() && typeof notification === "string" && POWER_NOTIFICATION_RE.test(notification)) {
+            const stateChanged = this.isScreenOff !== prevScreenOff;
+            if (this.isDebugLogging() && (!handled || stateChanged) && typeof notification === "string" && POWER_NOTIFICATION_RE.test(notification)) {
                 let payloadDesc = String(payload);
                 if (payload && typeof payload === "object") {
                     try {
