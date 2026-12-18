@@ -84,7 +84,8 @@ Configuration with all parameters and short explanation (see also table below):
         timeFuture: 120,               // How many minutes into the future to animate?
 
         // --- Animation & Playback ---
-        smoothAnimation: true,         // TRUE: fluid motion-morphed clouds using all 5-min DWD frames (~30 FPS). FALSE: discrete jumps per frameStep.
+        smoothAnimation: true,         // TRUE: fluid motion-morphed clouds using all 5-min DWD frames. FALSE: discrete jumps per frameStep.
+        animationFps: 15,              // Target FPS in smooth mode (1-30; 15 is Raspberry Pi friendly, lower to 8-10 on older Pis)
         frameStep: 10,                 // Only skips frames when smoothAnimation is FALSE (min 5). In smooth mode, scales playback speed with animationSpeed.
         animationSpeed: 2000,          // Duration of one frameStep interval in ms (controls overall playback speed)
         loopEndDelay: 1500,            // Extra pause (ms) on the last forecast frame before restarting loop
@@ -133,6 +134,7 @@ Configuration with all parameters and short explanation (see also table below):
 | `timePast` | Number | `60` | How many minutes into the past the radar should show. Max: 120. |
 | `timeFuture` | Number | `120` | How many minutes into the future the forecast should show. Max: 120. |
 | `smoothAnimation`| Boolean | `true` | Continuously morph and advect clouds across **all 5-minute DWD frames** for fluid motion (`false` disables morphing and jumps discretely per `frameStep`). |
+| `animationFps` | Number | `15` | Target frame rate (`1`–`30` FPS) when `smoothAnimation: true`. Defaults to `15` FPS for low Raspberry Pi GPU usage (lower to `8`–`10` on older Pis or set `smoothAnimation: false` for minimal load). Automatically pauses when PIR/screen-off notifications (`USER_PRESENCE`, `SCREEN_OFF`, `MONITOR_OFF`) are received. |
 | `frameStep` | Number | `10` | **Works with `smoothAnimation`:** When `smoothAnimation: false`, sets the discrete minute jumps between displayed frames (minimum `5`, rounded to 5-min steps). When `smoothAnimation: true`, all 5-minute frames are always shown and `frameStep` only scales overall playback speed together with `animationSpeed`. |
 | `animationSpeed`| Number | `2000` | Milliseconds per `frameStep` interval (controls overall playback speed in both smooth and discrete mode). |
 | `loopEndDelay`| Number | `1500` | Extra pause in milliseconds on the last forecast frame before the loop restarts (`0` disables the pause). |

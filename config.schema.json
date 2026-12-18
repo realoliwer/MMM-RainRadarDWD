@@ -85,8 +85,16 @@
     "smoothAnimation": {
       "type": "boolean",
       "title": "Smooth Advection Animation",
-      "description": "Continuously morph and advect clouds across all 5-minute DWD frames for cinema-smooth motion (set false for discrete jumps per frameStep).",
+      "description": "Continuously morph and advect clouds across all 5-minute DWD frames for fluid motion (set false for discrete jumps per frameStep).",
       "default": true
+    },
+    "animationFps": {
+      "type": "integer",
+      "title": "Smooth Animation FPS",
+      "description": "Target frame rate (1-30 FPS) when smoothAnimation is true. Default 15 FPS keeps Raspberry Pi GPU load low while clouds still glide smoothly.",
+      "minimum": 1,
+      "maximum": 30,
+      "default": 15
     },
     "frameStep": {
       "type": "integer",

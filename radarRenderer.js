@@ -2,7 +2,7 @@
     "use strict";
 
     const DEFAULT_MAP_TILE_URL = "https://tile.openstreetmap.de/{z}/{x}/{y}.png";
-    const MAX_CANVAS_DIM = 240;
+    const MAX_CANVAS_DIM = 180;
     const MAX_CSS_DIM = 4096;
     const MAX_TILES = 100;
     const DWD_GRID_MAX_ROW = 1199;

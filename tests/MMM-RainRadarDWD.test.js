@@ -113,6 +113,12 @@ function createModuleHarness(mirrorLanguage = "en", identifier = "module_1_MMM-R
             error: (m) => logs.push(["ERROR", m])
         },
         document: {
+            hidden: false,
+            _listeners: {},
+            addEventListener(type, fn) {
+                this._listeners[type] = this._listeners[type] || [];
+                this._listeners[type].push(fn);
+            },
             createElement: (tag) => createFakeEl(tag, putImageCalls),
             createTextNode: (t) => ({ nodeType: 3, textContent: t })
         },
@@ -331,8 +337,8 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         mod.clearDomCheckTimer();
     });
 
-    it("renders native OSM basemap tiles, accurate DWD projection, advection morphing, rAF loop, and clean disposal", () => {
-        const { mod, scheduledRafs, putImageCalls, stats, context } = createModuleHarness("en");
+    it("renders native OSM basemap tiles, accurate DWD projection, advection morphing, FPS-paced loop, PIR pause, and clean disposal", () => {
+        const { mod, scheduledTimeouts, scheduledRafs, putImageCalls, stats, context } = createModuleHarness("en");
         mod.config = {
             logLevel: "NONE",
             lat: 53.5511,
@@ -444,14 +450,53 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         assert.ok(colored > 50);
         assert.ok(transparent > 50);
 
-        // Smooth rAF scheduled, cancelled on suspend, resumed on resume
-        assert.ok(scheduledRafs.length >= 1);
-        assert.notEqual(mod.animationRafId, null);
+        // Smooth timer-paced loop (no 60Hz rAF spin), cancelled on suspend/PIR/screen-off, resumed on wake
+        assert.equal(scheduledRafs.length, 0, "Smooth animation must not spin requestAnimationFrame at 60Hz");
+        const activeTimers = scheduledTimeouts.filter(t => !t.isInterval);
+        assert.ok(activeTimers.length >= 1);
+        assert.equal(activeTimers[activeTimers.length - 1].delay, 67, "Default 15 FPS should schedule ~67ms ticks");
+        assert.notEqual(mod.animationTimer, null);
+        assert.ok(mod.domRefs.canvas.width <= 180 && mod.domRefs.canvas.height <= 180, "Internal canvas dimension should be capped at 180px");
+        assert.equal(mod.domRefs.canvas.className, "rainradar-canvas", "Canvas must not apply GPU-heavy CSS filter class");
+
         mod.suspend();
-        assert.equal(mod.animationRafId, null);
-        assert.equal(scheduledRafs[0].cancelled, true);
+        assert.equal(mod.animationTimer, null);
         mod.resume();
-        assert.notEqual(mod.animationRafId, null);
+        assert.notEqual(mod.animationTimer, null);
+
+        // PIR / monitor power notifications and document.hidden pause/resume animation cleanly
+        mod.notificationReceived("USER_PRESENCE", false);
+        assert.equal(mod.isScreenOff, true);
+        assert.equal(mod.animationTimer, null);
+        mod.notificationReceived("USER_PRESENCE", true);
+        assert.equal(mod.isScreenOff, false);
+        assert.notEqual(mod.animationTimer, null);
+
+        mod.notificationReceived("SCREEN_OFF");
+        assert.equal(mod.animationTimer, null);
+        mod.notificationReceived("SCREEN_ON");
+        assert.notEqual(mod.animationTimer, null);
+
+        mod.notificationReceived("MONITOR_STATUS", "OFF");
+        assert.equal(mod.animationTimer, null);
+        mod.notificationReceived("MONITOR_STATUS", "ON");
+        assert.notEqual(mod.animationTimer, null);
+
+        context.document.hidden = true;
+        context.document._listeners.visibilitychange[0]();
+        assert.equal(mod.animationTimer, null);
+        context.document.hidden = false;
+        context.document._listeners.visibilitychange[0]();
+        assert.notEqual(mod.animationTimer, null);
+
+        // Custom animationFps scales timer interval (clamped 1..30)
+        mod.config.animationFps = 10;
+        mod.startAnimation(false);
+        assert.equal(scheduledTimeouts[scheduledTimeouts.length - 1].delay, 100);
+        mod.config.animationFps = 60;
+        mod.startAnimation(false);
+        assert.equal(scheduledTimeouts[scheduledTimeouts.length - 1].delay, 33);
+        mod.config.animationFps = 15;
 
         // Value-space Gaussian smoothing check
         const raw = new Float32Array(25);
@@ -464,7 +509,7 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         mod.socketNotificationReceived("SHOW_RADAR", { instanceId: mod.identifier, show: false });
         assert.equal(stats.observerDisconnected, 1);
         assert.equal(mod.renderer, null);
-        assert.equal(mod.animationRafId, null);
+        assert.equal(mod.animationTimer, null);
     });
 
     it("supports discrete stepping with loopEndDelay when smoothAnimation is false and hides footer when unused", () => {
@@ -567,7 +612,7 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         };
         mod.applyRadarUpdate();
         assert.equal(mod.animationTimer, null);
-        assert.equal(mod.animationRafId, null);
+        assert.equal(scheduledRafs.length, 0);
 
         // {s} subdomain replaced, crossOrigin not forced, and broken tiles hide cleanly on error
         const tileImg = mod.domRefs.map.children[0].children[0];
@@ -592,7 +637,8 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
             grid: new Float32Array(9)
         }));
         mod.updateTimeline(2); // frame index 2 is mins === 0
-        assert.equal(mod.domRefs.timelineProgress.style.width, mod.domRefs.timelineNow.style.left);
+        const expectedScale = (parseFloat(mod.domRefs.timelineNow.style.left) / 100).toFixed(3);
+        assert.equal(mod.domRefs.timelineProgress.style.transform, `scaleX(${expectedScale})`);
 
         // External getDom() while radar is visible disconnects old observer, resets flag, and recovers cleanly
         const prevMapEl = mod.domRefs.map;
@@ -1028,7 +1074,6 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         assert.equal(loadingMod.lastMapWidth, 0);
         assert.equal(loadingMod.lastDisplayedFrameIdx, -1);
         assert.equal(loadingMod.animationTimer, null);
-        assert.equal(loadingMod.animationRafId, null);
         loadingMod.clearDomCheckTimer();
         loadingMod.stopAnimation();
 

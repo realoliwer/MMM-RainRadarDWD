@@ -5,8 +5,7 @@
     const DEFAULT_MAP_TILE_URL = "https://tile.openstreetmap.de/{z}/{x}/{y}.png";
     const DOM_CHECK_INTERVAL_MS = 50;
     const DOM_CHECK_MAX_RETRIES = 50;
-    // 30ms locks cleanly to every 2nd VSync (33.3ms = 30 FPS) on 60Hz screens without 50ms/66.7ms judder
-    const SMOOTH_TICK_MS = 30;
+    const DEFAULT_ANIMATION_FPS = 15;
     const MAX_SEARCH_RADIUS_KM = 50;
     const MAX_SPARKLINE_BARS = 48;
 
@@ -122,6 +121,7 @@
             animationSpeed: 2000,
             loopEndDelay: 1500,
             smoothAnimation: true,
+            animationFps: DEFAULT_ANIMATION_FPS,
 
             width: "350px",
             height: "350px",
@@ -306,6 +306,7 @@
 
             this.showRadar = false;
             this.isSuspended = false;
+            this.isScreenOff = false;
             this.radarError = null;
             this.currentPrecipType = null;
             this.rainSummary = null;
@@ -320,7 +321,6 @@
             this.observedMapEl = null;
             this.domCheckTimer = null;
             this.animationTimer = null;
-            this.animationRafId = null;
 
             this.pendingRadarGrid = null;
             this.renderer = null;
@@ -328,10 +328,30 @@
             this.lastTickMs = 0;
             this.lastDisplayedFrameIdx = -1;
             this.lastTimelineColor = null;
+            this.lastTimelineTransform = null;
 
+            if (!this.boundVisibilityHandler && typeof document !== "undefined" && typeof document.addEventListener === "function") {
+                this.boundVisibilityHandler = () => {
+                    if (document.hidden) {
+                        this.log("DEBUG", "Document hidden. Pausing radar animation.");
+                        this.clearDomCheckTimer();
+                        this.stopAnimation();
+                    } else if (this.showRadar && !this.isAnimationPaused()) {
+                        this.log("DEBUG", "Document visible again. Resuming radar animation.");
+                        if (!this.basemapInitialized && !this.isMapAttached()) {
+                            this.waitForMapContainer();
+                        } else {
+                            this.applyRadarUpdate();
+                        }
+                    }
+                };
+                document.addEventListener("visibilitychange", this.boundVisibilityHandler);
+            }
+
+            const effectiveFps = Math.round(parseConfigNumber(this.config.animationFps, DEFAULT_ANIMATION_FPS, 1, 30));
             this.log(
                 "INFO",
-                `Module version 2.0.0 started (zoom=${this.config.zoomLevel}, darkMode=${this.config.darkMode !== false}, smoothAnimation=${this.config.smoothAnimation}, language=${this.config.language}).`
+                `Module version 2.0.0 started (zoom=${this.config.zoomLevel}, darkMode=${this.config.darkMode !== false}, smoothAnimation=${this.config.smoothAnimation}, fps=${effectiveFps}, language=${this.config.language}).`
             );
             const usedDeprecatedTextKeys = DEPRECATED_TEXT_KEYS.filter(
                 k => typeof this.config[k] === "string" && this.config[k].length > 0
@@ -371,6 +391,7 @@
 
             this.domRefs = { wrapper };
             this.lastTimelineColor = null;
+            this.lastTimelineTransform = null;
 
             if (!this.showRadar) {
                 if (this.radarError && this.config.showErrorStatus) {
@@ -395,7 +416,7 @@
 
             const mapStage = el("div", "rainradar-map-stage");
             const mapEl = el("div", "rainradar-map");
-            const canvasEl = el("canvas", this.config.cloudBlur > 0 ? "rainradar-canvas radar-canvas-soft" : "rainradar-canvas");
+            const canvasEl = el("canvas", "rainradar-canvas");
             const timeEl = el("div", "rainradar-time", this.getLoadingOrErrorText());
             Object.assign(this.domRefs, { mapStage, map: mapEl, canvas: canvasEl, time: timeEl });
 
@@ -432,7 +453,7 @@
             wrapper.appendChild(footerEl);
             this.domRefs.footer = footerEl;
 
-            if (needsReinit && !this.isSuspended) {
+            if (needsReinit && !this.isAnimationPaused()) {
                 this.waitForMapContainer();
             }
 
@@ -604,9 +625,10 @@
                         pct = (clampedProgress / (total - 1)) * 100;
                     }
                 }
-                const widthStr = `${pct.toFixed(1)}%`;
-                if (progressEl.style.width !== widthStr) {
-                    progressEl.style.width = widthStr;
+                const scaleStr = `scaleX(${(pct / 100).toFixed(3)})`;
+                if (this.lastTimelineTransform !== scaleStr) {
+                    this.lastTimelineTransform = scaleStr;
+                    progressEl.style.transform = scaleStr;
                 }
                 const nextColor = item.mins < 0 ? "#aaaaaa" : (item.mins === 0 ? "#ffff00" : "#00ff00");
                 if (this.lastTimelineColor !== nextColor) {
@@ -711,14 +733,14 @@
 
                 if (wasHidden) {
                     this.updateDom(0);
-                    if (!this.isSuspended) this.waitForMapContainer();
+                    if (!this.isAnimationPaused()) this.waitForMapContainer();
                 } else {
                     if (this.domRefs.wrapper) {
                         this.domRefs.wrapper.classList.toggle("has-countdown", Boolean(this.config.showCountdown && this.rainSummary));
                         this.domRefs.wrapper.classList.remove("has-error");
                     }
                     this.updateRainChart();
-                    if (!this.isSuspended) this.applyRadarUpdate();
+                    if (!this.isAnimationPaused()) this.applyRadarUpdate();
                 }
             } else {
                 if (!this.showRadar && !wasShowingError) return;
@@ -757,7 +779,7 @@
                 }
                 if (!this.resizeObserver) {
                     this.resizeObserver = new ResizeObserver(() => {
-                        if (!this.showRadar || this.isSuspended || !this.domRefs.map) return;
+                        if (!this.showRadar || this.isAnimationPaused() || !this.domRefs.map) return;
                         const w = this.domRefs.map.clientWidth;
                         const h = this.domRefs.map.clientHeight;
                         if (w <= 0 || h <= 0 || (w === this.lastMapWidth && h === this.lastMapHeight)) return;
@@ -780,7 +802,7 @@
 
         applyRadarUpdate: function() {
             const lib = globalThis.MMMRainRadarDWD;
-            if (!this.showRadar || this.isSuspended) {
+            if (!this.showRadar || this.isAnimationPaused()) {
                 return;
             }
             if (!lib) {
@@ -831,7 +853,7 @@
                     this.lastDisplayedFrameIdx = -1;
                     this.renderFrameAt(this.animProgress);
                 }
-                if (!this.animationTimer && !this.animationRafId) {
+                if (!this.animationTimer) {
                     this.startAnimation(false);
                 } else {
                     const idx = Math.min(Math.round(this.animProgress), frames.length - 1);
@@ -847,7 +869,7 @@
             let retries = 0;
 
             this.domCheckTimer = setInterval(() => {
-                if (!this.showRadar || this.isSuspended) {
+                if (!this.showRadar || this.isAnimationPaused()) {
                     this.clearDomCheckTimer();
                     return;
                 }
@@ -873,6 +895,50 @@
             }
         },
 
+        isAnimationPaused: function() {
+            const docHidden = typeof document !== "undefined" && document.hidden === true;
+            return Boolean(this.isSuspended || this.isScreenOff || docHidden);
+        },
+
+        setScreenOff: function(off) {
+            const nextOff = Boolean(off);
+            if (nextOff === this.isScreenOff) return;
+            this.isScreenOff = nextOff;
+            if (nextOff) {
+                this.log("DEBUG", "Screen turned off (PIR/power notification). Pausing radar animation.");
+                this.clearDomCheckTimer();
+                this.stopAnimation();
+            } else {
+                this.log("DEBUG", "Screen turned on (PIR/power notification). Resuming radar animation.");
+                if (!this.showRadar || this.isAnimationPaused()) return;
+                if (!this.basemapInitialized && !this.isMapAttached()) {
+                    this.waitForMapContainer();
+                } else {
+                    this.applyRadarUpdate();
+                }
+            }
+        },
+
+        notificationReceived: function(notification, payload) {
+            if (notification === "USER_PRESENCE") {
+                if (payload === false || payload === 0 || payload === "false") {
+                    this.setScreenOff(true);
+                } else if (payload === true || payload === 1 || payload === "true") {
+                    this.setScreenOff(false);
+                }
+            } else if (notification === "SCREEN_OFF" || notification === "MONITOR_OFF") {
+                this.setScreenOff(true);
+            } else if (notification === "SCREEN_ON" || notification === "MONITOR_ON") {
+                this.setScreenOff(false);
+            } else if (notification === "MONITOR_STATUS") {
+                if (payload === false || payload === "OFF" || payload === "off") {
+                    this.setScreenOff(true);
+                } else if (payload === true || payload === "ON" || payload === "on") {
+                    this.setScreenOff(false);
+                }
+            }
+        },
+
         suspend: function() {
             this.isSuspended = true;
             this.log("DEBUG", "Module suspended. Stopping radar animation.");
@@ -883,7 +949,7 @@
         resume: function() {
             this.isSuspended = false;
             this.log("DEBUG", "Module resumed. Restarting radar animation.");
-            if (!this.showRadar) return;
+            if (!this.showRadar || this.isAnimationPaused()) return;
 
             if (!this.basemapInitialized && !this.isMapAttached()) {
                 this.waitForMapContainer();
@@ -896,10 +962,6 @@
             if (this.animationTimer) {
                 clearTimeout(this.animationTimer);
                 this.animationTimer = null;
-            }
-            if (this.animationRafId && typeof cancelAnimationFrame === "function") {
-                cancelAnimationFrame(this.animationRafId);
-                this.animationRafId = null;
             }
         },
 
@@ -1008,16 +1070,14 @@
 
         scheduleNextFrame: function() {
             const frames = this.renderer ? this.renderer.radarFrames : [];
-            if (frames.length === 0 || this.isSuspended || !this.showRadar) {
+            if (frames.length === 0 || this.isAnimationPaused() || !this.showRadar) {
                 this.animationTimer = null;
-                this.animationRafId = null;
                 return;
             }
 
             const maxIdx = frames.length - 1;
             if (maxIdx === 0) {
                 this.animationTimer = null;
-                this.animationRafId = null;
                 return;
             }
 
@@ -1031,7 +1091,7 @@
 
                 this.animationTimer = setTimeout(() => {
                     this.animationTimer = null;
-                    if (!this.renderer || this.renderer.radarFrames.length === 0 || this.isSuspended || !this.showRadar) {
+                    if (!this.renderer || this.renderer.radarFrames.length === 0 || this.isAnimationPaused() || !this.showRadar) {
                         return;
                     }
                     this.animProgress = isLast ? 0 : Math.min(maxIdx, Math.round(this.animProgress) + 1);
@@ -1045,7 +1105,7 @@
             if (this.animProgress >= maxIdx) {
                 this.animationTimer = setTimeout(() => {
                     this.animationTimer = null;
-                    if (!this.renderer || this.renderer.radarFrames.length === 0 || this.isSuspended || !this.showRadar) {
+                    if (!this.renderer || this.renderer.radarFrames.length === 0 || this.isAnimationPaused() || !this.showRadar) {
                         return;
                     }
                     this.animProgress = 0;
@@ -1058,54 +1118,43 @@
 
             const stepMins = parseConfigNumber(this.config.frameStep, 10, 5, 60);
             const segmentMs = Math.max(200, baseSpeedMs * (5 / stepMins));
+            const targetFps = Math.round(parseConfigNumber(this.config.animationFps, DEFAULT_ANIMATION_FPS, 1, 30));
+            const tickMs = Math.max(33, Math.round(1000 / targetFps));
+            const maxStepDt = Math.max(250, tickMs * 2);
 
-            const advanceStep = () => {
-                if (!this.renderer || this.renderer.radarFrames.length === 0 || this.isSuspended || !this.showRadar) {
-                    this.animationRafId = null;
-                    this.animationTimer = null;
-                    return;
-                }
-                const now = getMonotonicMs();
-                let elapsed = now - this.lastTickMs;
-                if (elapsed < 0) {
-                    // Guard against backwards wall-clock jumps when performance.now() is unavailable
-                    this.lastTickMs = now;
-                    elapsed = 0;
-                }
-                if (elapsed < SMOOTH_TICK_MS) {
-                    if (typeof requestAnimationFrame === "function") {
-                        this.animationRafId = requestAnimationFrame(advanceStep);
-                    } else {
-                        const remainingMs = Math.max(1, Math.ceil(SMOOTH_TICK_MS - elapsed));
-                        this.animationTimer = setTimeout(() => {
-                            this.animationTimer = null;
-                            advanceStep();
-                        }, remainingMs);
-                    }
-                    return;
-                }
-                const dt = Math.min(250, elapsed);
-                this.lastTickMs = now;
-                this.animProgress = Math.min(maxIdx, this.animProgress + (dt / segmentMs));
-                this.renderFrameAt(this.animProgress);
-                this.animationRafId = null;
-                this.scheduleNextFrame();
-            };
-
-            if (typeof requestAnimationFrame === "function") {
-                this.animationRafId = requestAnimationFrame(advanceStep);
-            } else {
+            const scheduleTick = (delayMs) => {
                 this.animationTimer = setTimeout(() => {
                     this.animationTimer = null;
-                    advanceStep();
-                }, SMOOTH_TICK_MS);
-            }
+                    if (!this.renderer || this.renderer.radarFrames.length === 0 || this.isAnimationPaused() || !this.showRadar) {
+                        return;
+                    }
+                    const now = getMonotonicMs();
+                    const elapsed = now - this.lastTickMs;
+                    if (elapsed < 0) {
+                        // Guard against backwards wall-clock jumps when performance.now() is unavailable
+                        this.lastTickMs = now;
+                        scheduleTick(tickMs);
+                        return;
+                    }
+                    if (elapsed < tickMs * 0.5) {
+                        scheduleTick(Math.max(1, Math.ceil(tickMs - elapsed)));
+                        return;
+                    }
+                    const dt = Math.min(maxStepDt, elapsed);
+                    this.lastTickMs = now;
+                    this.animProgress = Math.min(maxIdx, this.animProgress + (dt / segmentMs));
+                    this.renderFrameAt(this.animProgress);
+                    this.scheduleNextFrame();
+                }, delayMs);
+            };
+
+            scheduleTick(tickMs);
         },
 
         startAnimation: function(resetToFirst = true) {
             this.stopAnimation();
             const frames = this.renderer ? this.renderer.radarFrames : [];
-            if (frames.length === 0) return;
+            if (frames.length === 0 || this.isAnimationPaused() || !this.showRadar) return;
 
             const maxIdx = frames.length - 1;
             this.animProgress = resetToFirst ? 0 : Math.max(0, Math.min(this.animProgress, maxIdx));
