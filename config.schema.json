@@ -1,0 +1,310 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "MMM-RainRadarDWD Configuration",
+  "description": "Configuration schema for the MagicMirror² MMM-RainRadarDWD module.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "lat": {
+      "type": "number",
+      "title": "Latitude",
+      "description": "Latitude of your location (DWD coverage: Germany and bordering regions).",
+      "minimum": -90,
+      "maximum": 90,
+      "default": 53.5511
+    },
+    "lon": {
+      "type": "number",
+      "title": "Longitude",
+      "description": "Longitude of your location (DWD coverage: Germany and bordering regions).",
+      "minimum": -180,
+      "maximum": 180,
+      "default": 9.9937
+    },
+    "zoomLevel": {
+      "type": "number",
+      "title": "Map Zoom Level",
+      "description": "Initial Web Mercator map zoom level (9-10 recommended for regional view; 4-6 automatically covers Germany).",
+      "minimum": 1,
+      "maximum": 18,
+      "default": 9
+    },
+    "updateInterval": {
+      "type": "integer",
+      "title": "Update Interval (ms)",
+      "description": "How often to poll the Bright Sky radar API in milliseconds (minimum 60000 ms, maximum 86400000 ms).",
+      "minimum": 60000,
+      "maximum": 86400000,
+      "default": 600000
+    },
+    "showIfRainWithin": {
+      "type": "integer",
+      "title": "Show If Rain Within (min)",
+      "description": "Minutes ahead to check for expected precipitation when alwaysVisible is false.",
+      "minimum": 5,
+      "maximum": 120,
+      "default": 120
+    },
+    "rainSearchRadius": {
+      "type": "number",
+      "title": "Rain Search Radius (km)",
+      "description": "Area scan radius in km around your location (0 checks the exact 1x1 km DWD radar cell; max 50 km).",
+      "minimum": 0,
+      "maximum": 50,
+      "default": 0
+    },
+    "minPrecipitation": {
+      "type": "number",
+      "title": "Minimum Precipitation (mm/h)",
+      "description": "Minimum precipitation rate in mm/h required to trigger the radar (0 triggers on any detection).",
+      "minimum": 0,
+      "default": 0.1
+    },
+    "alwaysVisible": {
+      "type": "boolean",
+      "title": "Always Visible",
+      "description": "If true, the radar map is always shown. If false, it only appears when precipitation is detected.",
+      "default": false
+    },
+    "timePast": {
+      "type": "integer",
+      "title": "Past Timeframe (min)",
+      "description": "How many minutes into the past the radar animation shows (max 120).",
+      "minimum": 0,
+      "maximum": 120,
+      "default": 60
+    },
+    "timeFuture": {
+      "type": "integer",
+      "title": "Future Timeframe (min)",
+      "description": "How many minutes into the future the radar nowcast animation shows (max 120).",
+      "minimum": 0,
+      "maximum": 120,
+      "default": 120
+    },
+    "smoothAnimation": {
+      "type": "boolean",
+      "title": "Smooth Advection Animation",
+      "description": "Continuously morph and advect clouds across all 5-minute DWD frames for fluid motion (set false for discrete jumps per frameStep).",
+      "default": true
+    },
+    "animationFps": {
+      "type": "integer",
+      "title": "Smooth Animation FPS",
+      "description": "Target frame rate (1-30 FPS) when smoothAnimation is true. Default 15 FPS keeps Raspberry Pi GPU load low while clouds still glide smoothly.",
+      "minimum": 1,
+      "maximum": 30,
+      "default": 15
+    },
+    "frameStep": {
+      "type": "integer",
+      "title": "Frame Step (min)",
+      "description": "Discrete minute increments between displayed frames when smoothAnimation is false (minimum 5, rounded to 5-min steps). When smoothAnimation is true, all 5-minute DWD frames are always rendered and frameStep only scales playback speed with animationSpeed.",
+      "minimum": 5,
+      "maximum": 60,
+      "default": 10
+    },
+    "animationSpeed": {
+      "type": "integer",
+      "title": "Animation Speed (ms)",
+      "description": "Milliseconds per frameStep interval (controls playback speed in both smooth advection and discrete stepping modes).",
+      "minimum": 200,
+      "maximum": 60000,
+      "default": 2000
+    },
+    "loopEndDelay": {
+      "type": "integer",
+      "title": "Loop End Delay (ms)",
+      "description": "Extra pause in milliseconds on the last forecast frame before restarting the loop (0 disables pause).",
+      "minimum": 0,
+      "maximum": 60000,
+      "default": 1500
+    },
+    "width": {
+      "type": "string",
+      "title": "Width",
+      "description": "CSS width of the module container (e.g. '350px').",
+      "default": "350px"
+    },
+    "height": {
+      "type": "string",
+      "title": "Height",
+      "description": "CSS height of the module container (e.g. '350px').",
+      "default": "350px"
+    },
+    "border": {
+      "type": "string",
+      "title": "Border",
+      "description": "CSS border property for the module container (e.g. 'none' or '2px solid #fff').",
+      "default": "none"
+    },
+    "markerSymbol": {
+      "type": "string",
+      "title": "Marker Symbol",
+      "description": "FontAwesome icon class name for the center location marker.",
+      "default": "fa-home"
+    },
+    "markerColor": {
+      "type": "string",
+      "title": "Marker Color",
+      "description": "CSS color of the center location marker.",
+      "default": "#ff0000"
+    },
+    "cloudBlur": {
+      "type": "number",
+      "title": "Cloud Smoothing",
+      "description": "Value-space Gaussian smoothing strength applied to the raw radar grid before coloring (0 = crisp bilinear interpolation only; higher values create softer cloud edges).",
+      "minimum": 0,
+      "default": 12
+    },
+    "darkMode": {
+      "type": "boolean",
+      "title": "Dark Mode Map",
+      "description": "Use inverted dark map tiles for two-way mirrors (true) or original full-color bright OSM tiles for dashboards (false).",
+      "default": true
+    },
+    "mapOpacity": {
+      "type": ["number", "null"],
+      "title": "Base Map Opacity",
+      "description": "Opacity (0.0 to 1.0) of the base map layer. Leave null for automatic defaults (0.4 in darkMode, 1.0 in bright mode).",
+      "minimum": 0,
+      "maximum": 1,
+      "default": null
+    },
+    "radarOpacity": {
+      "type": "number",
+      "title": "Radar Layer Opacity",
+      "description": "Opacity (0.0 to 1.0) of the DWD radar cloud overlay for two-way mirror tuning.",
+      "minimum": 0,
+      "maximum": 1,
+      "default": 0.7
+    },
+    "mapTileUrl": {
+      "type": "string",
+      "title": "Map Tile URL",
+      "description": "Custom XYZ tile server URL template containing {z}, {x}, and {y} (plus optional {s} subdomain) placeholders.",
+      "default": "https://tile.openstreetmap.de/{z}/{x}/{y}.png"
+    },
+    "showLegend": {
+      "type": "boolean",
+      "title": "Show Legend",
+      "description": "Display the precipitation intensity color scale legend (docks as a compact bar below the map when legendPosition is 'bottom').",
+      "default": true
+    },
+    "legendPosition": {
+      "type": "string",
+      "title": "Legend Position",
+      "description": "Placement of the color scale legend ('bottom' docks compactly below the map; 'top', 'left', and 'right' render as map overlays).",
+      "enum": ["top", "bottom", "left", "right"],
+      "default": "bottom"
+    },
+    "showCountdown": {
+      "type": "boolean",
+      "title": "Show Countdown",
+      "description": "Show the precipitation start and duration countdown below the frame timestamp.",
+      "default": true
+    },
+    "showRainChart": {
+      "type": "boolean",
+      "title": "Show Rain Intensity Chart",
+      "description": "Display the 2-hour mini precipitation intensity sparkline bar chart docked cleanly below the map.",
+      "default": true
+    },
+    "showTimeline": {
+      "type": "boolean",
+      "title": "Show Timeline Bar",
+      "description": "Display the subtle animation progress bar with a NOW marker at the top edge above the timestamp (set false to hide).",
+      "default": true
+    },
+    "showErrorStatus": {
+      "type": "boolean",
+      "title": "Show Outage / Error Status",
+      "description": "Display a compact localized status notice (or inline stale-data warning) when the Bright Sky API fails repeatedly (set false to stay silent during outages).",
+      "default": true
+    },
+    "language": {
+      "type": "string",
+      "title": "Module Language",
+      "description": "Language for module labels ('auto' follows MagicMirror's global language; set 'de' or 'en' to override just for this module).",
+      "enum": ["auto", "de", "en"],
+      "default": "auto"
+    },
+    "textPast": {
+      "type": ["string", "null"],
+      "deprecated": true,
+      "title": "Past Label Override (Deprecated)",
+      "description": "Deprecated (1.0.x compatibility, will be removed in a future release): Optional custom label for past radar frames. Leave null to use built-in translations.",
+      "default": null
+    },
+    "textNow": {
+      "type": ["string", "null"],
+      "deprecated": true,
+      "title": "Now Label Override (Deprecated)",
+      "description": "Deprecated (1.0.x compatibility, will be removed in a future release): Optional custom label for the current time frame. Leave null to use built-in translations.",
+      "default": null
+    },
+    "textForecast": {
+      "type": ["string", "null"],
+      "deprecated": true,
+      "title": "Forecast Label Override (Deprecated)",
+      "description": "Deprecated (1.0.x compatibility, will be removed in a future release): Optional custom label for future forecast frames. Leave null to use built-in translations.",
+      "default": null
+    },
+    "textRainExpected": {
+      "type": ["string", "null"],
+      "deprecated": true,
+      "title": "Rain Expected Label Override (Deprecated)",
+      "description": "Deprecated (1.0.x compatibility, will be removed in a future release): Optional override appended when showCountdown is false and rain is detected. Leave null to use built-in translations.",
+      "default": null
+    },
+    "textSnowExpected": {
+      "type": ["string", "null"],
+      "deprecated": true,
+      "title": "Snow Expected Label Override (Deprecated)",
+      "description": "Deprecated (1.0.x compatibility, will be removed in a future release): Optional override appended when showCountdown is false and snow is detected. Leave null to use built-in translations.",
+      "default": null
+    },
+    "textSleetExpected": {
+      "type": ["string", "null"],
+      "deprecated": true,
+      "title": "Sleet Expected Label Override (Deprecated)",
+      "description": "Deprecated (1.0.x compatibility, will be removed in a future release): Optional override appended when showCountdown is false and sleet is detected. Leave null to use built-in translations.",
+      "default": null
+    },
+    "textHailExpected": {
+      "type": ["string", "null"],
+      "deprecated": true,
+      "title": "Hail Expected Label Override (Deprecated)",
+      "description": "Deprecated (1.0.x compatibility, will be removed in a future release): Optional override appended when showCountdown is false and hail is detected. Leave null to use built-in translations.",
+      "default": null
+    },
+    "textLoading": {
+      "type": ["string", "null"],
+      "deprecated": true,
+      "title": "Loading Text Override (Deprecated)",
+      "description": "Deprecated (1.0.x compatibility, will be removed in a future release): Optional custom text shown while loading DWD radar frames. Leave null to use built-in translations.",
+      "default": null
+    },
+    "textLight": {
+      "type": ["string", "null"],
+      "deprecated": true,
+      "title": "Legend Light Label Override (Deprecated)",
+      "description": "Deprecated (1.0.x compatibility, will be removed in a future release): Optional custom label for light precipitation on the legend. Leave null to use built-in translations.",
+      "default": null
+    },
+    "textHeavy": {
+      "type": ["string", "null"],
+      "deprecated": true,
+      "title": "Legend Heavy Label Override (Deprecated)",
+      "description": "Deprecated (1.0.x compatibility, will be removed in a future release): Optional custom label for heavy precipitation on the legend. Leave null to use built-in translations.",
+      "default": null
+    },
+    "logLevel": {
+      "type": "string",
+      "title": "Log Level",
+      "description": "Console/PM2 log verbosity.",
+      "enum": ["NONE", "ERROR", "INFO", "DEBUG"],
+      "default": "ERROR"
+    }
+  }
+}

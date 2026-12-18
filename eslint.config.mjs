@@ -23,14 +23,25 @@ export default defineConfig([
             globals: {
                 ...globals.browser,
                 Module: "readonly",
-                Log: "readonly",
-                ol: "readonly"
+                Log: "readonly"
             }
         }
     },
 
     {
-        files: ["node_helper.js"],
+        files: ["radarRenderer.js"],
+        languageOptions: {
+            sourceType: "script",
+            globals: {
+                ...globals.browser,
+                Buffer: "readonly",
+                module: "readonly"
+            }
+        }
+    },
+
+    {
+        files: ["node_helper.js", "tests/**/*.test.js"],
         languageOptions: {
             sourceType: "commonjs",
             globals: {
