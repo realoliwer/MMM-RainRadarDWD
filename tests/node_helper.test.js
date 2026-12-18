@@ -119,6 +119,16 @@ describe("node_helper.js", () => {
             logLevel: "ERROR"
         });
         assert.ok(logs.some(([lvl, msg]) => lvl === "WARN" && msg.includes("Deprecated config option(s)") && msg.includes("textPast")));
+
+        // CLIENT_DEBUG relays frontend PIR/perf logs to PM2 only when logLevel === "DEBUG", sanitizing newlines
+        logs.length = 0;
+        helper.socketNotificationReceived("CLIENT_DEBUG", { instanceId: "dep_warn", message: "should-be-ignored" });
+        assert.equal(logs.length, 0);
+        configureInstance({ logLevel: "DEBUG" }, "dbg_client");
+        helper.socketNotificationReceived("CLIENT_DEBUG", { instanceId: "dbg_client", message: "[PIR] screenOff=true\ninjected" });
+        assert.ok(logs.some(([lvl, msg]) => lvl === "INFO" && msg.includes("[DEBUG]") && msg.includes("[Client] [PIR] screenOff=true injected")));
+        helper.instances.delete("dbg_client");
+
         const depState = helper.instances.get("dep_warn");
         helper.clearInstanceTimers(depState);
         helper.instances.delete("dep_warn");

@@ -6,6 +6,8 @@
     const DOM_CHECK_INTERVAL_MS = 50;
     const DOM_CHECK_MAX_RETRIES = 50;
     const DEFAULT_ANIMATION_FPS = 15;
+    const PERF_LOG_INTERVAL_MS = 60000;
+    const POWER_NOTIFICATION_RE = /(PIR|SCREEN|MONITOR|PRESENCE|DISPLAY|SLEEP|WAKE|SUSPEND)/i;
     const MAX_SEARCH_RADIUS_KM = 50;
     const MAX_SPARKLINE_BARS = 48;
 
@@ -284,6 +286,55 @@
             }
         },
 
+        isDebugLogging: function() {
+            return String(this.config?.logLevel || "ERROR").toUpperCase() === "DEBUG";
+        },
+
+        debugClient: function(message) {
+            if (!this.isDebugLogging()) return;
+            this.log("DEBUG", message);
+            if (typeof this.sendSocketNotification === "function") {
+                this.sendSocketNotification("CLIENT_DEBUG", {
+                    instanceId: this.getInstanceId(),
+                    message: String(message)
+                });
+            }
+        },
+
+        resetPerfStats: function() {
+            this.perfStats = {
+                windowStartMs: getMonotonicMs(),
+                frames: 0,
+                uploads: 0,
+                clears: 0,
+                skips: 0,
+                renderMsSum: 0,
+                renderMsMax: 0,
+                dirtyRatioSum: 0
+            };
+        },
+
+        flushPerfStats: function(reason = "60s") {
+            if (!this.isDebugLogging() || !this.perfStats || this.perfStats.frames === 0) return;
+            const stats = this.perfStats;
+            const elapsedMs = Math.max(1, getMonotonicMs() - stats.windowStartMs);
+            const elapsedSec = (elapsedMs / 1000).toFixed(1);
+            const actualFps = ((stats.frames * 1000) / elapsedMs).toFixed(1);
+            const targetFps = this.config.smoothAnimation
+                ? Math.round(parseConfigNumber(this.config.animationFps, DEFAULT_ANIMATION_FPS, 1, 30))
+                : "discrete";
+            const avgMs = (stats.renderMsSum / stats.frames).toFixed(2);
+            const maxMs = stats.renderMsMax.toFixed(2);
+            const avgDirtyPct = stats.uploads > 0
+                ? Math.round((stats.dirtyRatioSum / stats.uploads) * 100)
+                : 0;
+            const dims = this.renderer ? `${this.renderer.canvasWidth}x${this.renderer.canvasHeight}` : "0x0";
+            this.debugClient(
+                `[Perf] (${reason}, ${elapsedSec}s) actualFps=${actualFps}/${targetFps}, renderMs avg=${avgMs} max=${maxMs}, gpuUploads=${stats.uploads}/${stats.frames} (skips=${stats.skips}, clears=${stats.clears}, avgDirty=${avgDirtyPct}% of ${dims})`
+            );
+            this.resetPerfStats();
+        },
+
         log: function(level, message) {
             const configuredKey = String(this.config?.logLevel || "ERROR").toUpperCase();
             const configLevel = hasOwn(LOG_LEVELS, configuredKey) ? LOG_LEVELS[configuredKey] : LOG_LEVELS.ERROR;
@@ -329,19 +380,23 @@
             this.lastDisplayedFrameIdx = -1;
             this.lastTimelineColor = null;
             this.lastTimelineTransform = null;
+            this.resetPerfStats();
 
             if (!this.boundVisibilityHandler && typeof document !== "undefined" && typeof document.addEventListener === "function") {
                 this.boundVisibilityHandler = () => {
                     if (document.hidden) {
-                        this.log("DEBUG", "Document hidden. Pausing radar animation.");
+                        this.flushPerfStats("hidden");
+                        this.debugClient("[PIR] Document hidden (visibilitychange) -> animationPaused=true.");
                         this.clearDomCheckTimer();
                         this.stopAnimation();
-                    } else if (this.showRadar && !this.isAnimationPaused()) {
-                        this.log("DEBUG", "Document visible again. Resuming radar animation.");
-                        if (!this.basemapInitialized && !this.isMapAttached()) {
-                            this.waitForMapContainer();
-                        } else {
-                            this.applyRadarUpdate();
+                    } else {
+                        this.debugClient(`[PIR] Document visible (visibilitychange) -> screenOff=${this.isScreenOff}, suspended=${this.isSuspended}, animationPaused=${this.isAnimationPaused()}.`);
+                        if (this.showRadar && !this.isAnimationPaused()) {
+                            if (!this.basemapInitialized && !this.isMapAttached()) {
+                                this.waitForMapContainer();
+                            } else {
+                                this.applyRadarUpdate();
+                            }
                         }
                     }
                 };
@@ -834,10 +889,12 @@
             if (this.pendingRadarGrid && this.renderer) {
                 const grid = this.pendingRadarGrid;
                 this.pendingRadarGrid = null;
+                const ingestStart = getMonotonicMs();
                 if (this.renderer.ingestGrid(grid, this.domRefs.canvas, this.domRefs.map)) {
-                    this.log(
-                        "DEBUG",
-                        `Radar grid ready: ${this.renderer.radarFrames.length} frames (${this.renderer.gridRows}x${this.renderer.gridCols}, scale=${this.renderer.gridScale}), canvas=${this.renderer.canvasWidth}x${this.renderer.canvasHeight}, smoothAnimation=${this.config.smoothAnimation}.`
+                    const ingestMs = Math.max(0, getMonotonicMs() - ingestStart).toFixed(1);
+                    const targetFps = Math.round(parseConfigNumber(this.config.animationFps, DEFAULT_ANIMATION_FPS, 1, 30));
+                    this.debugClient(
+                        `[Perf] Radar grid ready in ${ingestMs}ms: ${this.renderer.radarFrames.length} frames (${this.renderer.gridRows}x${this.renderer.gridCols}, scale=${this.renderer.gridScale}), canvas=${this.renderer.canvasWidth}x${this.renderer.canvasHeight}, smooth=${this.config.smoothAnimation}, targetFps=${targetFps}.`
                     );
                     this.lastDisplayedFrameIdx = -1;
                     this.startAnimation(true);
@@ -905,11 +962,12 @@
             if (nextOff === this.isScreenOff) return;
             this.isScreenOff = nextOff;
             if (nextOff) {
-                this.log("DEBUG", "Screen turned off (PIR/power notification). Pausing radar animation.");
+                this.flushPerfStats("screen-off");
+                this.debugClient("[PIR] Screen turned off -> pausing radar animation (0% GPU).");
                 this.clearDomCheckTimer();
                 this.stopAnimation();
             } else {
-                this.log("DEBUG", "Screen turned on (PIR/power notification). Resuming radar animation.");
+                this.debugClient(`[PIR] Screen turned on -> resuming radar animation (showRadar=${this.showRadar}, paused=${this.isAnimationPaused()}).`);
                 if (!this.showRadar || this.isAnimationPaused()) return;
                 if (!this.basemapInitialized && !this.isMapAttached()) {
                     this.waitForMapContainer();
@@ -920,35 +978,57 @@
         },
 
         notificationReceived: function(notification, payload) {
+            let handled = false;
             if (notification === "USER_PRESENCE") {
                 if (payload === false || payload === 0 || payload === "false") {
+                    handled = true;
                     this.setScreenOff(true);
                 } else if (payload === true || payload === 1 || payload === "true") {
+                    handled = true;
                     this.setScreenOff(false);
                 }
             } else if (notification === "SCREEN_OFF" || notification === "MONITOR_OFF") {
+                handled = true;
                 this.setScreenOff(true);
             } else if (notification === "SCREEN_ON" || notification === "MONITOR_ON") {
+                handled = true;
                 this.setScreenOff(false);
             } else if (notification === "MONITOR_STATUS") {
                 if (payload === false || payload === "OFF" || payload === "off") {
+                    handled = true;
                     this.setScreenOff(true);
                 } else if (payload === true || payload === "ON" || payload === "on") {
+                    handled = true;
                     this.setScreenOff(false);
                 }
+            }
+
+            if (this.isDebugLogging() && typeof notification === "string" && POWER_NOTIFICATION_RE.test(notification)) {
+                let payloadDesc = String(payload);
+                if (payload && typeof payload === "object") {
+                    try {
+                        payloadDesc = JSON.stringify(payload).slice(0, 80);
+                    } catch {
+                        payloadDesc = "[object]";
+                    }
+                }
+                this.debugClient(
+                    `[PIR] Notification ${notification} (payload=${payloadDesc}) -> handled=${handled}, screenOff=${this.isScreenOff}, paused=${this.isAnimationPaused()}.`
+                );
             }
         },
 
         suspend: function() {
             this.isSuspended = true;
-            this.log("DEBUG", "Module suspended. Stopping radar animation.");
+            this.flushPerfStats("suspend");
+            this.debugClient("[PIR] Module suspended -> stopping radar animation.");
             this.clearDomCheckTimer();
             this.stopAnimation();
         },
 
         resume: function() {
             this.isSuspended = false;
-            this.log("DEBUG", "Module resumed. Restarting radar animation.");
+            this.debugClient(`[PIR] Module resumed (showRadar=${this.showRadar}, paused=${this.isAnimationPaused()}).`);
             if (!this.showRadar || this.isAnimationPaused()) return;
 
             if (!this.basemapInitialized && !this.isMapAttached()) {
@@ -966,6 +1046,7 @@
         },
 
         destroyMap: function() {
+            this.flushPerfStats("hide");
             if (this.resizeObserver) {
                 this.resizeObserver.disconnect();
                 this.resizeObserver = null;
@@ -1062,12 +1143,36 @@
         renderFrameAt: function(progressFloat) {
             if (!this.renderer || this.renderer.radarFrames.length === 0) return;
 
+            const trackPerf = this.isDebugLogging();
+            const t0 = trackPerf ? getMonotonicMs() : 0;
             const displayIdx = this.renderer.renderAtProgress(progressFloat, this.domRefs.canvas);
             if (displayIdx !== null && displayIdx !== this.lastDisplayedFrameIdx) {
                 this.lastDisplayedFrameIdx = displayIdx;
                 this.updateTimeOverlay(this.renderer.radarFrames[displayIdx]);
             }
             this.updateTimeline(progressFloat);
+
+            if (trackPerf) {
+                if (!this.perfStats) this.resetPerfStats();
+                const now = getMonotonicMs();
+                const renderMs = Math.max(0, now - t0);
+                const stats = this.perfStats;
+                const rStats = this.renderer.lastRenderStats;
+                stats.frames++;
+                stats.renderMsSum += renderMs;
+                if (renderMs > stats.renderMsMax) stats.renderMsMax = renderMs;
+                if (rStats && rStats.uploaded) {
+                    stats.uploads++;
+                    stats.dirtyRatioSum += rStats.dirtyRatio || 0;
+                } else if (rStats && rStats.cleared) {
+                    stats.clears++;
+                } else {
+                    stats.skips++;
+                }
+                if (now - stats.windowStartMs >= PERF_LOG_INTERVAL_MS) {
+                    this.flushPerfStats("60s");
+                }
+            }
         },
 
         scheduleNextFrame: function(lastRenderCostMs = 0) {
@@ -1166,6 +1271,7 @@
             this.animProgress = resetToFirst ? 0 : Math.max(0, Math.min(this.animProgress, maxIdx));
             this.lastTickMs = getMonotonicMs();
             this.lastDisplayedFrameIdx = -1;
+            this.resetPerfStats();
             this.renderFrameAt(this.animProgress);
             this.scheduleNextFrame();
         }

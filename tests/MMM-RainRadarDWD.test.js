@@ -339,7 +339,7 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
     });
 
     it("renders native OSM basemap tiles, accurate DWD projection, advection morphing, FPS-paced loop, PIR pause, and clean disposal", () => {
-        const { mod, scheduledTimeouts, scheduledRafs, putImageCalls, stats, context } = createModuleHarness("en");
+        const { mod, scheduledTimeouts, scheduledRafs, putImageCalls, sentSockets, stats, context } = createModuleHarness("en");
         mod.config = {
             logLevel: "NONE",
             lat: 53.5511,
@@ -534,6 +534,19 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         mod.startAnimation(false);
         assert.equal(scheduledTimeouts[scheduledTimeouts.length - 1].delay, 33);
         mod.config.animationFps = 15;
+
+        // CLIENT_DEBUG telemetry is silent unless logLevel === "DEBUG"
+        assert.equal(sentSockets.filter(s => s.n === "CLIENT_DEBUG").length, 0);
+        mod.config.logLevel = "DEBUG";
+        mod.renderFrameAt(0.25);
+        mod.notificationReceived("USER_PRESENCE", false);
+        mod.notificationReceived("MMM_PIR_CUSTOM", { active: false });
+        const debugMsgs = sentSockets.filter(s => s.n === "CLIENT_DEBUG").map(s => s.p.message);
+        assert.ok(debugMsgs.some(m => m.includes("[Perf]") && m.includes("gpuUploads=")), "Pause should flush [Perf] telemetry in DEBUG mode");
+        assert.ok(debugMsgs.some(m => m.includes("[PIR]") && m.includes("USER_PRESENCE")), "Handled PIR notification should log in DEBUG mode");
+        assert.ok(debugMsgs.some(m => m.includes("[PIR]") && m.includes("MMM_PIR_CUSTOM") && m.includes("handled=false")), "Unknown PIR-like notification should still be visible in DEBUG mode");
+        mod.notificationReceived("USER_PRESENCE", true);
+        mod.config.logLevel = "NONE";
 
         // Value-space Gaussian smoothing check
         const raw = new Float32Array(25);

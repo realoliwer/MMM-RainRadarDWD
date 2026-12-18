@@ -222,6 +222,19 @@ module.exports = NodeHelper.create({
     },
 
     socketNotificationReceived: function(notification, payload) {
+        if (notification === "CLIENT_DEBUG" && payload && typeof payload === "object" && !Array.isArray(payload)) {
+            const state = this.instances.get(String(payload.instanceId || "default"));
+            if (!state || !state.config || String(state.config.logLevel || "ERROR").toUpperCase() !== "DEBUG") {
+                return;
+            }
+            if (typeof payload.message !== "string" || payload.message.length === 0) {
+                return;
+            }
+            const safeMsg = payload.message.replace(/[\r\n]+/g, " ").slice(0, 300);
+            this.log("DEBUG", `${this.formatInstanceTag(state.instanceId)}[Client] ${safeMsg}`, state.config);
+            return;
+        }
+
         if (notification === "CONFIG" && payload && typeof payload === "object" && !Array.isArray(payload)) {
             const instanceId = payload.instanceId || "default";
             const state = this.getOrCreateInstance(instanceId);

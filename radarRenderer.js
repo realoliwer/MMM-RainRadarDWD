@@ -533,6 +533,7 @@
             this.imageData = null;
             this.imageData32 = null;
             this.hasRenderedPixels = false;
+            this.lastRenderStats = { uploaded: false, cleared: false, dirtyRatio: 0 };
         }
 
         buildProjectionLut(canvasEl, mapContainer) {
@@ -715,6 +716,9 @@
 
                 // Fast path: both frames are completely dry -> skip pixel loop and GPU upload
                 if (!bA && !bB) {
+                    this.lastRenderStats.uploaded = false;
+                    this.lastRenderStats.cleared = false;
+                    this.lastRenderStats.dirtyRatio = 0;
                     if (this.hasRenderedPixels) {
                         if (this.imageData32) {
                             this.imageData32.fill(0);
@@ -724,8 +728,11 @@
                         if (!canvasResized) {
                             if (typeof ctx.clearRect === "function") {
                                 ctx.clearRect(0, 0, w, h);
+                                this.lastRenderStats.cleared = true;
                             } else if (typeof ctx.putImageData === "function") {
                                 ctx.putImageData(this.imageData, 0, 0);
+                                this.lastRenderStats.uploaded = true;
+                                this.lastRenderStats.dirtyRatio = 1;
                             }
                         }
                         this.hasRenderedPixels = false;
@@ -911,19 +918,20 @@
                 }
 
                 this.hasRenderedPixels = anyNonZero;
+                this.lastRenderStats.uploaded = false;
+                this.lastRenderStats.cleared = false;
+                this.lastRenderStats.dirtyRatio = 0;
                 if (typeof ctx.putImageData === "function") {
                     if (canvasResized && anyNonZero) {
                         ctx.putImageData(this.imageData, 0, 0);
+                        this.lastRenderStats.uploaded = true;
+                        this.lastRenderStats.dirtyRatio = 1;
                     } else if (dirtyMaxX >= dirtyMinX) {
-                        ctx.putImageData(
-                            this.imageData,
-                            0,
-                            0,
-                            dirtyMinX,
-                            dirtyMinY,
-                            dirtyMaxX - dirtyMinX + 1,
-                            dirtyMaxY - dirtyMinY + 1
-                        );
+                        const dw = dirtyMaxX - dirtyMinX + 1;
+                        const dh = dirtyMaxY - dirtyMinY + 1;
+                        ctx.putImageData(this.imageData, 0, 0, dirtyMinX, dirtyMinY, dw, dh);
+                        this.lastRenderStats.uploaded = true;
+                        this.lastRenderStats.dirtyRatio = (w > 0 && h > 0) ? (dw * dh) / (w * h) : 1;
                     }
                 }
             }
@@ -943,6 +951,7 @@
             this.imageData = null;
             this.imageData32 = null;
             this.hasRenderedPixels = false;
+            this.lastRenderStats = { uploaded: false, cleared: false, dirtyRatio: 0 };
         }
     }
 
