@@ -1,5 +1,5 @@
 {
-  "$schema": "https://json-schema.org/draft-07/schema#",
+  "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "MMM-RainRadarDWD Configuration",
   "description": "Configuration schema for the MagicMirror² MMM-RainRadarDWD module.",
   "type": "object",
