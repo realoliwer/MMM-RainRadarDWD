@@ -16,6 +16,7 @@
   "LOADING": "Loading data...",
   "LIGHT": "Light",
   "HEAVY": "Heavy",
+  "DRY": "Dry",
   "MIN": "Min",
   "ERROR_TITLE": "Rain Radar",
   "ERROR_NO_DATA": "No current data",

@@ -16,6 +16,7 @@
   "LOADING": "Lade Daten...",
   "LIGHT": "Leicht",
   "HEAVY": "Stark",
+  "DRY": "Trocken",
   "MIN": "Min",
   "ERROR_TITLE": "Regenradar",
   "ERROR_NO_DATA": "Keine aktuellen Daten",

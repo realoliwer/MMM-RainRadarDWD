@@ -346,6 +346,9 @@ describe("node_helper.js", () => {
                     })
                 };
             }
+            if (url.includes("/alerts")) {
+                return { ok: true, json: async () => ({ alerts: [] }) };
+            }
             return {
                 ok: true,
                 json: async () => ({
@@ -361,7 +364,9 @@ describe("node_helper.js", () => {
 
         await helper.checkWeather("inst_1");
 
-        assert.equal(urls.length, 3);
+        assert.equal(urls.length, 4);
+        assert.equal(urls.filter(u => u.includes("/weather")).length, 1);
+        assert.equal(urls.filter(u => u.includes("/alerts")).length, 1);
         const p = notifications[0].payload;
         assert.equal(p.show, true);
         assert.equal(p.precipType, "snow");
@@ -903,5 +908,74 @@ describe("node_helper.js", () => {
             global.setInterval = origSetInterval;
             global.clearInterval = origClearInterval;
         }
+    });
+
+    it("fetches highest-severity active DWD alert via /alerts and skips full viewport grid in chartOnly mode", async () => {
+        const nowMs = Date.now();
+        const urls = [];
+
+        global.fetch = async (url) => {
+            urls.push(url);
+            if (url.includes("/radar")) {
+                return {
+                    ok: true,
+                    json: async () => ({
+                        bbox: [303, 542, 305, 544],
+                        latlon_position: { x: 1.0, y: 1.0 },
+                        radar: [makeSlot(nowMs, 0, 10), makeSlot(nowMs, 5, 12), makeSlot(nowMs, 10, 0)]
+                    })
+                };
+            }
+            if (url.includes("/alerts")) {
+                return {
+                    ok: true,
+                    json: async () => ({
+                        alerts: [
+                            { status: "test", severity: "extreme", event_de: "TEST", event_en: "test", expires: new Date(nowMs + 3600000).toISOString() },
+                            { status: "actual", severity: "severe", event_de: "ABGELAUFEN", event_en: "expired", expires: new Date(nowMs - 60000).toISOString() },
+                            { status: "actual", severity: "minor", event_de: "WINDBÖEN", event_en: "wind gusts", onset: new Date(nowMs).toISOString(), expires: new Date(nowMs + 3600000).toISOString() },
+                            { status: "actual", severity: "severe", event_de: "STARKREGEN", event_en: "heavy rain", onset: new Date(nowMs + 300000).toISOString(), expires: new Date(nowMs + 7200000).toISOString() }
+                        ]
+                    })
+                };
+            }
+            return {
+                ok: true,
+                json: async () => ({
+                    weather: [{ timestamp: new Date(nowMs).toISOString(), condition: "rain" }]
+                })
+            };
+        };
+
+        configureInstance({
+            lat: 53.5511, lon: 9.9937, displayMode: "chartOnly", showAlerts: true,
+            showIfRainWithin: 120, alwaysVisible: false, rainSearchRadius: 5, minPrecipitation: 0.1, logLevel: "NONE"
+        });
+
+        await helper.checkWeather("inst_1");
+
+        // chartOnly only runs 1 lightweight probe /radar call (never full 56km viewport), plus /weather and /alerts
+        assert.equal(urls.filter(u => u.includes("/radar")).length, 1);
+        assert.ok(urls.find(u => u.includes("/radar")).includes("distance=5000"));
+        assert.equal(urls.filter(u => u.includes("/alerts")).length, 1);
+
+        const p = notifications[0].payload;
+        assert.equal(p.show, true);
+        assert.equal(p.radarGrid, null);
+        assert.equal(p.activeAlert.severity, "severe");
+        assert.equal(p.activeAlert.eventDe, "STARKREGEN");
+        assert.equal(p.activeAlert.eventEn, "heavy rain");
+        assert.equal(p.activeAlert.count, 2);
+
+        // showAlerts: false skips /alerts lookup completely
+        urls.length = 0;
+        notifications.length = 0;
+        configureInstance({
+            lat: 53.5511, lon: 9.9937, displayMode: "chartOnly", showAlerts: false,
+            showIfRainWithin: 120, alwaysVisible: false, rainSearchRadius: 5, minPrecipitation: 0.1, logLevel: "NONE"
+        }, "inst_no_alerts");
+        await helper.checkWeather("inst_no_alerts");
+        assert.equal(urls.filter(u => u.includes("/alerts")).length, 0);
+        assert.equal(notifications[0].payload.activeAlert, null);
     });
 });

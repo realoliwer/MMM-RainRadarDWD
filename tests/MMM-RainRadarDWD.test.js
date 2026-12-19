@@ -1144,4 +1144,126 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         });
         assert.equal(silentMod.radarError, null);
     });
+
+    it("supports sparkline cursor sync, DWD alert badges, search radius ring, locationLabel, nowFrameDelay, and chartOnly mode", () => {
+        // 1) Map mode with locationLabel, showSearchRadius, showAlerts, nowFrameDelay, and live sparkline cursor
+        const { mod, scheduledTimeouts, context } = createModuleHarness("de");
+        let fakeNow = 10000;
+        context.performance = { now: () => fakeNow };
+        mod.config = {
+            logLevel: "NONE",
+            locationLabel: "Zuhause",
+            rainSearchRadius: 5,
+            showSearchRadius: true,
+            showAlerts: true,
+            nowFrameDelay: 800,
+            smoothAnimation: true,
+            animationFps: 15,
+            animationSpeed: 1000,
+            frameStep: 10
+        };
+        mod.start();
+
+        const baseMs = Date.UTC(2026, 11, 18, 12, 0, 0);
+        const emptyB64 = Buffer.from([0, 9]).toString("base64");
+        mod.socketNotificationReceived("SHOW_RADAR", {
+            instanceId: mod.identifier,
+            show: true,
+            precipType: "rain",
+            activeAlert: { severity: "severe", eventDe: "STARKREGEN", eventEn: "heavy rain", count: 2 },
+            rainSummary: { isOngoing: false, isNearbyOnly: false, startsInMin: 10, durationMin: 20, continuesBeyondForecast: false, peakRateMmH: 4.5 },
+            rainTimeline: [
+                { mins: 0, rateMmH: 0 },
+                { mins: 5, rateMmH: 0.5 },
+                { mins: 10, rateMmH: 4.5 }
+            ],
+            radarGrid: {
+                bbox: [303, 542, 305, 544],
+                rows: 3,
+                cols: 3,
+                scale: 1,
+                frames: [
+                    { timestamp: new Date(baseMs - 5 * 60000).toISOString(), mins: -5, b64: emptyB64 },
+                    { timestamp: new Date(baseMs).toISOString(), mins: 0, b64: emptyB64 },
+                    { timestamp: new Date(baseMs + 5 * 60000).toISOString(), mins: 5, b64: emptyB64 },
+                    { timestamp: new Date(baseMs + 10 * 60000).toISOString(), mins: 10, b64: emptyB64 }
+                ]
+            }
+        });
+        mod.applyRadarUpdate();
+
+        // Search radius circle rendered with positive pixel diameter
+        assert.ok(mod.domRefs.searchRadius, "showSearchRadius should render dashed circle element");
+        assert.ok(parseInt(mod.domRefs.searchRadius.style.width, 10) >= 8);
+
+        // Location label and localized DWD alert badge rendered in overlay
+        const overlayText = JSON.stringify(mod.domRefs.time.children);
+        assert.ok(overlayText.includes("Zuhause · "));
+        assert.ok(overlayText.includes("⚠ STARKREGEN (+1)"));
+        assert.ok(overlayText.includes("alert-severity-severe"));
+
+        // Live sparkline cursor tracks forecast bars and clears on past frames
+        mod.updateTimeline(0); // -5 min (past) -> no active bar
+        assert.equal(mod.activeSparklineIdx, -1);
+        mod.updateTimeline(2); // +5 min -> index 1 highlighted
+        assert.equal(mod.activeSparklineIdx, 1);
+        assert.equal(mod.sparklineBars[1].el.classList.contains("sparkline-bar-active"), true);
+        mod.updateTimeline(3); // +10 min -> index 2 highlighted, index 1 cleared
+        assert.equal(mod.activeSparklineIdx, 2);
+        assert.equal(mod.sparklineBars[1].el.classList.contains("sparkline-bar-active"), false);
+        assert.equal(mod.sparklineBars[2].el.classList.contains("sparkline-bar-active"), true);
+
+        // Smooth nowFrameDelay pauses for 800ms when crossing NOW frame (index 1)
+        mod.stopAnimation();
+        scheduledTimeouts.length = 0;
+        mod.animProgress = 0.85;
+        mod.lastTickMs = 10000;
+        mod.scheduleNextFrame();
+        fakeNow = 10150;
+        scheduledTimeouts[scheduledTimeouts.length - 1].fn();
+        assert.equal(mod.animProgress, 1, "Crossing NOW frame should snap cleanly to nowIdx");
+        assert.equal(scheduledTimeouts[scheduledTimeouts.length - 1].delay, 800, "NOW crossing must pause for nowFrameDelay");
+        mod.stopAnimation();
+
+        // 2) chartOnly mode: compact card, zero map/canvas/timers, dry label + live update
+        const { mod: chartMod, scheduledTimeouts: chartTimers } = createModuleHarness("de");
+        chartMod.config = {
+            logLevel: "NONE",
+            displayMode: "chartOnly",
+            locationLabel: "Büro",
+            alwaysVisible: true,
+            showAlerts: true
+        };
+        chartMod.start();
+        chartMod.socketNotificationReceived("SHOW_RADAR", {
+            instanceId: chartMod.identifier,
+            show: true,
+            precipType: null,
+            activeAlert: null,
+            rainSummary: null,
+            rainTimeline: [{ mins: 0, rateMmH: 0 }, { mins: 5, rateMmH: 0 }],
+            radarGrid: null
+        });
+        assert.equal(chartMod.domRefs.map, undefined, "chartOnly must not create map container");
+        assert.equal(chartMod.domRefs.canvas, undefined, "chartOnly must not create canvas");
+        assert.equal(chartTimers.length, 0, "chartOnly must not start animation timers");
+        const dryCardText = JSON.stringify(chartMod.domRefs.chartHeader.children);
+        assert.ok(dryCardText.includes("Büro · "));
+        assert.ok(dryCardText.includes("Trocken"));
+
+        // Live rain + alert update in chartOnly updates header & bars without spawning timers
+        chartMod.socketNotificationReceived("SHOW_RADAR", {
+            instanceId: chartMod.identifier,
+            show: true,
+            precipType: "rain",
+            activeAlert: { severity: "moderate", eventDe: "STURMBÖEN", eventEn: "gale-force gusts", count: 1 },
+            rainSummary: { isOngoing: false, isNearbyOnly: false, startsInMin: 20, durationMin: 30, continuesBeyondForecast: false, peakRateMmH: 2.0 },
+            rainTimeline: [{ mins: 0, rateMmH: 0 }, { mins: 20, rateMmH: 2.0 }],
+            radarGrid: null
+        });
+        const wetCardText = JSON.stringify(chartMod.domRefs.chartHeader.children);
+        assert.ok(wetCardText.includes("Regen in ~20 Min (~30 Min)"));
+        assert.ok(wetCardText.includes("⚠ STURMBÖEN"));
+        assert.equal(chartTimers.length, 0);
+    });
 });

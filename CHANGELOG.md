@@ -3,6 +3,19 @@
 All notable changes to this project will be documented in this file.
 
 
+## [2.1.0] - Unreleased
+### What's New (User-Facing)
+- **Live Sparkline Cursor:** The 2-hour precipitation intensity bar chart below the map now highlights the active 5-minute bar in sync with the running forecast animation so you can immediately match clouds on the map to their intensity peak.
+- **Official DWD Weather Warning Badge (`showAlerts: true`):** Automatically displays a compact color-coded DWD severity badge (minor/moderate/severe/extreme) via Bright Sky `/alerts` whenever an official weather warning is active for your location.
+- **Compact Chart-Only Mode (`displayMode: "chartOnly"`):** Renders a slim 2-hour intensity chart, countdown, and optional DWD warning badge without map tiles or canvas GPU usage — ideal for compact displays or a second location (e.g., office/commute).
+- **Optional Location Label (`locationLabel`):** Add a short label (e.g., `"Home"` or `"Office"`) to clearly identify multiple radar instances side by side.
+- **Visual Search Radius Circle (`showSearchRadius: false`):** Optionally draw a subtle dashed circle on the map representing your configured `rainSearchRadius` in km.
+- **Optional `NOW` Frame Emphasis Pause (`nowFrameDelay: 0`):** Configure a brief pause (e.g., `800` ms) when crossing the current `0 min` frame so current precipitation stands out at a glance.
+
+### Technical Changes & Maintenance
+- **`chartOnly` Lightweight Pipeline:** When `displayMode: "chartOnly"` is active, `node_helper.js` skips the full viewport radar download and `radarGrid` encoding completely, relying strictly on the compact detection probe (and parallel `/weather` + `/alerts` lookups).
+- **Translations & Schema:** Added `DRY` translation key (`en.json`, `de.json`) and synced `config.schema.json` with all new `2.1.0` options.
+
 ## [2.0.0] - 2026-12-18
 ### What's New (User-Facing)
 - **Fluid, Pixel-Free Cloud Animation:** Rain and snow clouds now glide smoothly across the map without blocky pixel edges or cross-fade flickering (`smoothAnimation: true`).
