@@ -236,20 +236,20 @@
 /* Configuration for Vertical placement (Left/Right overlay) */
 .legend-vertical {
     flex-direction: row;
-    bottom: 14px;
-    height: min(65%, calc(100% - 70px));
+    bottom: 12px;
+    height: min(62%, calc(100% - 76px));
     min-height: 52px;
 }
 
 .rainradar-wrapper.has-countdown .legend-vertical,
 .rainradar-wrapper.has-alert .legend-vertical,
 .rainradar-wrapper.has-error .legend-vertical {
-    height: min(62%, calc(100% - 86px));
+    height: min(58%, calc(100% - 92px));
 }
 
 .rainradar-wrapper.has-countdown.has-alert .legend-vertical,
 .rainradar-wrapper.has-countdown.has-error .legend-vertical {
-    height: min(58%, calc(100% - 100px));
+    height: min(54%, calc(100% - 106px));
 }
 
 .legend-vertical .legend-bar {
