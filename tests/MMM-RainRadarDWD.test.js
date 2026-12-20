@@ -618,6 +618,9 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
 
         assert.equal(mod.domRefs.footer.style.display, "none");
         assert.ok(mod.domRefs.legend.className.includes("legend-pos-right"));
+        assert.equal(mod.domRefs.legend.children[0], mod.domRefs.legendHeavy);
+        assert.equal(mod.domRefs.legend.children[1].className, "legend-bar");
+        assert.equal(mod.domRefs.legend.children[2], mod.domRefs.legendLight);
 
         const baseMs = Date.UTC(2026, 11, 13, 10, 0, 0);
         const emptyB64 = Buffer.from([0, 9]).toString("base64");

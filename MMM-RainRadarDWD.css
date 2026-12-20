@@ -224,12 +224,15 @@
     contain: layout style paint;
 }
 
-/* Configuration for Vertical placement (Left/Right overlay) */
+/* Configuration for Vertical placement (Left/Right overlay: stacked Heavy / Bar / Light) */
 .legend-vertical {
-    flex-direction: row;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
     bottom: 18px;
+    padding: 4px 5px;
     height: min(60%, calc(100% - 82px));
-    min-height: 50px;
+    min-height: 60px;
 }
 
 .rainradar-wrapper.has-countdown .legend-vertical,
@@ -244,24 +247,24 @@
 }
 
 .legend-vertical .legend-bar {
-    width: 12px;
-    height: 100%;
+    width: 10px;
+    flex: 1;
+    min-height: 24px;
     background: linear-gradient(to top, #00e5ff, #00ff55, #ffee00, #ff8800, #ff1744, #ff00ff);
     border-radius: 3px;
     box-shadow: inset 0 0 3px rgba(0, 0, 0, 0.5);
 }
 
-.legend-vertical .legend-labels {
-    display: flex;
-    flex-direction: column-reverse;
-    justify-content: space-between;
-    margin-left: 6px;
+.legend-vertical-label {
+    font-size: 10px;
     font-weight: bold;
+    line-height: 1;
+    white-space: nowrap;
 }
 
 /* Legend Anchoring (when rendered as vertical map overlay: left, right) */
-.legend-pos-left { left: 10px; }
-.legend-pos-right { right: 10px; }
+.legend-pos-left { left: 8px; }
+.legend-pos-right { right: 8px; }
 
 /* --- Docked Outside Footer (Sparkline + Compact Bottom Legend) --- */
 .rainradar-footer {
@@ -668,9 +671,13 @@
     }
 
     .legend-vertical {
-        padding: 4px;
-        font-size: 10px;
+        padding: 3px 4px;
+        gap: 2px;
         height: min(58%, calc(100% - 70px));
+    }
+
+    .legend-vertical-label {
+        font-size: 9px;
     }
 
     .rainradar-wrapper.has-countdown .legend-vertical,
@@ -680,7 +687,7 @@
     }
 
     .legend-vertical .legend-bar {
-        width: 9px;
+        width: 8px;
     }
 
     .rainradar-chart-card {
@@ -733,6 +740,15 @@
     }
 
     .legend-vertical {
+        padding: 3px;
         height: min(52%, calc(100% - 64px));
+    }
+
+    .legend-vertical-label {
+        font-size: 8px;
+    }
+
+    .legend-vertical .legend-bar {
+        width: 7px;
     }
 }

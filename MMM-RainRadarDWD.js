@@ -708,16 +708,13 @@
             }
 
             const pos = this.getValidLegendPosition();
-            const orientationClass = (pos === "top" || pos === "bottom") ? "legend-horizontal" : "legend-vertical";
-            const legendEl = el("div", `rainradar-custom-legend ${orientationClass} legend-pos-${pos}`);
-            const labelsEl = el("div", "legend-labels");
-            const lightLabel = el("span", null, lightText);
-            const heavyLabel = el("span", null, heavyText);
+            const legendEl = el("div", `rainradar-custom-legend legend-vertical legend-pos-${pos}`);
+            const heavyLabel = el("span", "legend-vertical-label", heavyText);
+            const lightLabel = el("span", "legend-vertical-label", lightText);
 
-            labelsEl.appendChild(lightLabel);
-            labelsEl.appendChild(heavyLabel);
+            legendEl.appendChild(heavyLabel);
             legendEl.appendChild(barEl);
-            legendEl.appendChild(labelsEl);
+            legendEl.appendChild(lightLabel);
             Object.assign(this.domRefs, { legend: legendEl, legendLight: lightLabel, legendHeavy: heavyLabel });
             return legendEl;
         },
