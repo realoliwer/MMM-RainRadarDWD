@@ -160,9 +160,9 @@
       "default": "none"
     },
     "markerSymbol": {
-      "type": "string",
+      "type": ["string", "null"],
       "title": "Marker Symbol",
-      "description": "FontAwesome icon class name for the center location marker.",
+      "description": "FontAwesome icon class name for the center location marker (set to null or '' to hide the center marker).",
       "default": "fa-home"
     },
     "markerColor": {

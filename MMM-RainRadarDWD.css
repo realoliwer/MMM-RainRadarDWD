@@ -11,6 +11,10 @@
     contain: layout style paint;
 }
 
+.rainradar-wrapper.rainradar-container {
+    container-type: inline-size;
+}
+
 /* Automatic horizontal alignment across all MagicMirror² regions */
 .region.center .rainradar-wrapper,
 .region.upper.third .rainradar-wrapper,
@@ -223,20 +227,20 @@
 /* Configuration for Vertical placement (Left/Right overlay) */
 .legend-vertical {
     flex-direction: row;
-    bottom: 12px;
-    height: min(62%, calc(100% - 76px));
-    min-height: 52px;
+    bottom: 18px;
+    height: min(60%, calc(100% - 82px));
+    min-height: 50px;
 }
 
 .rainradar-wrapper.has-countdown .legend-vertical,
 .rainradar-wrapper.has-alert .legend-vertical,
 .rainradar-wrapper.has-error .legend-vertical {
-    height: min(58%, calc(100% - 92px));
+    height: min(56%, calc(100% - 98px));
 }
 
 .rainradar-wrapper.has-countdown.has-alert .legend-vertical,
 .rainradar-wrapper.has-countdown.has-error .legend-vertical {
-    height: min(54%, calc(100% - 106px));
+    height: min(52%, calc(100% - 112px));
 }
 
 .legend-vertical .legend-bar {
@@ -607,4 +611,128 @@
 .rainradar-wrapper.rainradar-light .rainradar-chart-card .sparkline-axis,
 .rainradar-wrapper.rainradar-light .rainradar-chart-card .legend-docked-label {
     color: #555;
+}
+
+/* --- Automatic Responsive Compact Scaling for Small Displays / Sidebars --- */
+@container (max-width: 279px) {
+    .rainradar-time {
+        font-size: 11.5px;
+        line-height: 1.2;
+        padding: 3px 6px;
+    }
+
+    .rainradar-countdown {
+        font-size: 10.5px;
+    }
+
+    .rainradar-alert-badge {
+        font-size: 10px;
+        padding: 1px 5px;
+    }
+
+    .rainradar-marker {
+        font-size: 19px;
+    }
+
+    .rainradar-attribution {
+        font-size: 8px;
+    }
+
+    .rainradar-header-legend {
+        padding: 4px 6px;
+    }
+
+    .rainradar-footer {
+        padding: 4px 6px;
+        gap: 3px;
+    }
+
+    .sparkline-bars {
+        height: 16px;
+    }
+
+    .sparkline-axis {
+        font-size: 8.5px;
+    }
+
+    .sparkline-dry-summary {
+        font-size: 10px;
+    }
+
+    .sparkline-dry-horizon {
+        font-size: 9px;
+    }
+
+    .legend-docked-label {
+        font-size: 9px;
+    }
+
+    .legend-vertical {
+        padding: 4px;
+        font-size: 10px;
+        height: min(58%, calc(100% - 70px));
+    }
+
+    .rainradar-wrapper.has-countdown .legend-vertical,
+    .rainradar-wrapper.has-alert .legend-vertical,
+    .rainradar-wrapper.has-error .legend-vertical {
+        height: min(55%, calc(100% - 86px));
+    }
+
+    .legend-vertical .legend-bar {
+        width: 9px;
+    }
+
+    .rainradar-chart-card {
+        padding: 6px 8px 5px;
+        gap: 4px;
+    }
+
+    .rainradar-chart-title-row {
+        font-size: 11.5px;
+    }
+
+    .rainradar-chart-dry {
+        font-size: 11px;
+    }
+
+    .rainradar-error-box {
+        padding: 6px 8px;
+    }
+
+    .rainradar-error-header {
+        font-size: 11.5px;
+    }
+
+    .rainradar-error-reason {
+        font-size: 10px;
+    }
+}
+
+@container (max-width: 219px) {
+    .rainradar-time {
+        font-size: 10px;
+        padding: 2px 5px;
+    }
+
+    .rainradar-countdown {
+        font-size: 9.5px;
+    }
+
+    .rainradar-alert-badge {
+        font-size: 9px;
+        padding: 1px 4px;
+    }
+
+    .rainradar-marker {
+        font-size: 15px;
+    }
+
+    .sparkline-bars {
+        height: 14px;
+    }
+
+    .legend-vertical {
+        height: min(52%, calc(100% - 64px));
+    }
 }

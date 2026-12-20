@@ -11,6 +11,7 @@ All notable changes to this project will be documented in this file.
 - Added an optional `locationLabel` header prefix to distinguish multiple radar instances side by side.
 - Added an optional dashed `rainSearchRadius` circle overlay on the map (`showSearchRadius: false`).
 - Added an optional `nowFrameDelay` pause (default `0` ms) when crossing the `0 min` (`NOW`) frame during playback (including when `timePast: 0`).
+- Added automatic CSS `@container` responsive compact scaling for smaller displays/sidebars (`< 280px` and `< 220px` module width) and allowed hiding the center marker by setting `markerSymbol: null` or `""`.
 - Added immediate DWD coverage-bounds detection (`OUT_OF_COVERAGE`) in `node_helper.js` so coordinates outside the `1200×1100` DWD grid show a localized notice right away and stop unnecessary Bright Sky 404 polling.
 - Added translation keys `DRY`, `NO_PRECIP_EXPECTED`, `DRY_AT_LOCATION`, `NEXT_2H`, and `ERROR_REASON_OUT_OF_COVERAGE` to `translations/en.json` and `translations/de.json`.
 

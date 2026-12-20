@@ -103,7 +103,7 @@ Configuration with all parameters and short explanation (see also table below):
         mapOpacity: null,              // Base map opacity (0.0 - 1.0; null = auto: 0.4 in darkMode, 1.0 in bright mode)
         radarOpacity: 0.7,             // Radar cloud overlay opacity (0.0 - 1.0)
         mapTileUrl: "https://tile.openstreetmap.de/{z}/{x}/{y}.png", // Custom XYZ tile server URL
-        markerSymbol: "fa-home",       // FontAwesome icon for your location
+        markerSymbol: "fa-home",       // FontAwesome icon for your location (set null or "" to hide marker)
         markerColor: "#ff0000",        // Color of the center marker
         
         // --- Overlays & Legend ---
@@ -155,7 +155,7 @@ Configuration with all parameters and short explanation (see also table below):
 | `mapOpacity` | Number\|null | `null` | Opacity (`0.0`–`1.0`) of the base map. Leave `null` for automatic defaults (`0.4` when `darkMode: true`, `1.0` when `darkMode: false`). |
 | `radarOpacity` | Number | `0.7` | Opacity (`0.0`–`1.0`) of the radar cloud layer for mirror contrast fine-tuning. |
 | `mapTileUrl` | String | `"https://tile.openstreetmap.de/{z}/{x}/{y}.png"` | Custom XYZ map tile URL template (`{z}`, `{x}`, `{y}`, optional `{s}` subdomain). |
-| `markerSymbol` | String | `"fa-home"` | FontAwesome icon name for the center location marker. |
+| `markerSymbol` | String\|null | `"fa-home"` | FontAwesome icon name for the center location marker (set `null` or `""` to hide the marker, useful on small displays or wide country zooms). |
 | `markerColor` | String | `"#ff0000"`| Color of the center location marker. |
 | `showLegend` | Boolean | `true` | Show the custom CSS color scale (renders as a compact docked bar outside the map when `legendPosition` is `"bottom"` or `"top"`). |
 | `legendPosition`| String | `"bottom"`| Position of the legend. Options: `"bottom"` (docked below map), `"top"` (docked above map), `"left"`, `"right"`. |

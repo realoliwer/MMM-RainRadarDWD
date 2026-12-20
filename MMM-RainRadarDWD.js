@@ -499,10 +499,14 @@
             }
 
             const wrapper = el("div", "rainradar-wrapper");
+            const widthCss = formatCssDimension(this.config.width, "350px");
             wrapper.dataset.instanceId = this.getInstanceId();
-            wrapper.style.width = formatCssDimension(this.config.width, "350px");
+            wrapper.style.width = widthCss;
             wrapper.style.height = formatCssDimension(this.config.height, "350px");
             wrapper.style.border = this.config.border;
+            if (widthCss.toLowerCase() !== "auto") {
+                wrapper.classList.add("rainradar-container");
+            }
 
             this.domRefs = { wrapper };
             this.lastTimelineColor = null;
@@ -583,14 +587,19 @@
                 mapStage.appendChild(this.buildLegendElement(false));
             }
 
-            const markerEl = el("div", "rainradar-marker");
-            markerEl.style.color = this.config.markerColor;
-            const safeMarkerSymbol = typeof this.config.markerSymbol === "string"
-                && /^[a-z0-9\s-]+$/i.test(this.config.markerSymbol.trim())
-                ? this.config.markerSymbol.trim()
-                : "fa-home";
-            markerEl.appendChild(el("i", `fas ${safeMarkerSymbol}`));
-            mapStage.appendChild(markerEl);
+            const rawMarker = this.config.markerSymbol;
+            const hideMarker = rawMarker === null || rawMarker === false
+                || (typeof rawMarker === "string" && rawMarker.trim() === "");
+            if (!hideMarker) {
+                const markerEl = el("div", "rainradar-marker");
+                markerEl.style.color = this.config.markerColor;
+                const safeMarkerSymbol = typeof rawMarker === "string"
+                    && /^[a-z0-9\s-]+$/i.test(rawMarker.trim())
+                    ? rawMarker.trim()
+                    : "fa-home";
+                markerEl.appendChild(el("i", `fas ${safeMarkerSymbol}`));
+                mapStage.appendChild(markerEl);
+            }
 
             const attributionEl = el("div", "rainradar-attribution");
             attributionEl.appendChild(document.createTextNode("Radar: DWD · © "));

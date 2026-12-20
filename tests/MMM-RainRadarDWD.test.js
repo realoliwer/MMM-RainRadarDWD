@@ -297,6 +297,24 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         assert.equal(mod.domRefs.wrapper.children[0], mod.domRefs.topLegendBar);
         assert.equal(mod.domRefs.wrapper.children[1], mod.domRefs.mapStage);
         assert.ok(mod.domRefs.legend.className.includes("legend-docked"));
+        assert.ok(mod.domRefs.wrapper.classList.contains("rainradar-container"));
+
+        // width: "auto" must NOT attach rainradar-container (prevents container-type: inline-size collapse)
+        mod.config.width = "auto";
+        mod.updateDom();
+        assert.equal(mod.domRefs.wrapper.classList.contains("rainradar-container"), false);
+        mod.config.width = "350px";
+
+        // markerSymbol: null or "" hides the center marker cleanly
+        mod.config.markerSymbol = null;
+        mod.updateDom();
+        assert.equal(mod.domRefs.mapStage.children.some(c => c.className === "rainradar-marker"), false);
+        mod.config.markerSymbol = "   ";
+        mod.updateDom();
+        assert.equal(mod.domRefs.mapStage.children.some(c => c.className === "rainradar-marker"), false);
+        mod.config.markerSymbol = "fa-home";
+        mod.updateDom();
+        assert.equal(mod.domRefs.mapStage.children.some(c => c.className === "rainradar-marker"), true);
     });
 
     it("supports Mirror language, per-module override, nearby countdown, legacy overrides, and English fallback", async () => {
