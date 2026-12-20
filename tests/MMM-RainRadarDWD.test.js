@@ -1202,16 +1202,49 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         assert.ok(overlayText.includes("⚠ STARKREGEN (+1)"));
         assert.ok(overlayText.includes("alert-severity-severe"));
 
-        // Live sparkline cursor tracks forecast bars and clears on past frames
-        mod.updateTimeline(0); // -5 min (past) -> no active bar
+        // Live sparkline underline cursor tracks forecast bars, never raises dry bars, and clears on past frames
+        mod.updateTimeline(0); // -5 min (past) -> no active bar/cursor
         assert.equal(mod.activeSparklineIdx, -1);
-        mod.updateTimeline(2); // +5 min -> index 1 highlighted
+        mod.updateTimeline(1); // 0 min (NOW, dry bar in wet timeline) -> underline cursor yellow, dry bar NOT highlighted
+        assert.equal(mod.activeSparklineIdx, 0);
+        assert.equal(mod.sparklineBars[0].el.classList.contains("sparkline-bar-active"), false);
+        assert.equal(mod.sparklineBars[0].cursorEl.classList.contains("sparkline-cursor-active"), true);
+        assert.equal(mod.sparklineBars[0].cursorEl.classList.contains("sparkline-cursor-now"), true);
+        mod.updateTimeline(2); // +5 min (wet bar) -> underline cursor green, wet bar highlighted, NOW cleared
         assert.equal(mod.activeSparklineIdx, 1);
+        assert.equal(mod.sparklineBars[0].cursorEl.classList.contains("sparkline-cursor-active"), false);
+        assert.equal(mod.sparklineBars[0].cursorEl.classList.contains("sparkline-cursor-now"), false);
         assert.equal(mod.sparklineBars[1].el.classList.contains("sparkline-bar-active"), true);
+        assert.equal(mod.sparklineBars[1].cursorEl.classList.contains("sparkline-cursor-active"), true);
+        assert.equal(mod.sparklineBars[1].cursorEl.classList.contains("sparkline-cursor-now"), false);
         mod.updateTimeline(3); // +10 min -> index 2 highlighted, index 1 cleared
         assert.equal(mod.activeSparklineIdx, 2);
         assert.equal(mod.sparklineBars[1].el.classList.contains("sparkline-bar-active"), false);
+        assert.equal(mod.sparklineBars[1].cursorEl.classList.contains("sparkline-cursor-active"), false);
         assert.equal(mod.sparklineBars[2].el.classList.contains("sparkline-bar-active"), true);
+        assert.equal(mod.sparklineBars[2].cursorEl.classList.contains("sparkline-cursor-active"), true);
+
+        // Dry timeline collapses sparkline into compact status row (with distinct text for nearby-only rain)
+        mod.rainSummary = null;
+        mod.rainTimeline = [{ mins: 0, rateMmH: 0 }, { mins: 5, rateMmH: 0 }];
+        mod.updateRainChart();
+        assert.equal(mod.sparklineBars.length, 0);
+        assert.equal(mod.domRefs.sparkline.children[0].className, "sparkline-dry-summary");
+        assert.ok(JSON.stringify(mod.domRefs.sparkline.children[0]).includes("Kein Niederschlag erwartet"));
+        assert.ok(JSON.stringify(mod.domRefs.sparkline.children[0]).includes("nächste 2 h"));
+
+        mod.rainSummary = { isNearbyOnly: true, isOngoing: true, startsInMin: 0, durationMin: 0, continuesBeyondForecast: false };
+        mod.updateRainChart();
+        assert.ok(JSON.stringify(mod.domRefs.sparkline.children[0]).includes("Am Standort trocken"));
+
+        // Restore wet timeline for remaining checks
+        mod.rainSummary = { isOngoing: false, isNearbyOnly: false, startsInMin: 10, durationMin: 20, continuesBeyondForecast: false, peakRateMmH: 4.5 };
+        mod.rainTimeline = [
+            { mins: 0, rateMmH: 0 },
+            { mins: 5, rateMmH: 0.5 },
+            { mins: 10, rateMmH: 4.5 }
+        ];
+        mod.updateRainChart();
 
         // Smooth nowFrameDelay pauses for 800ms when crossing NOW frame (index 1)
         mod.stopAnimation();

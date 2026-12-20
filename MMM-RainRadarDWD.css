@@ -342,7 +342,7 @@
     flex: 1;
     min-width: 2px;
     border-radius: 2px 2px 0 0;
-    transition: height 0.3s ease;
+    transition: height 0.3s ease, filter 0.15s ease;
 }
 
 .sparkline-bar-dry {
@@ -350,15 +350,59 @@
     background-color: rgba(255, 255, 255, 0.16);
 }
 
-/* Live cursor highlighting the sparkline bar matching the current animation frame */
+/* Gentle highlight on active wet bars (dry bars always stay flat at 2px) */
 .sparkline-bar-active {
-    box-shadow: 0 0 4px rgba(255, 255, 255, 0.9), inset 0 0 0 1px rgba(255, 255, 255, 0.9);
-    opacity: 1;
+    filter: brightness(1.25);
+    box-shadow: 0 0 4px rgba(255, 255, 255, 0.85);
 }
 
-.sparkline-bar-dry.sparkline-bar-active {
-    height: 6px;
-    background-color: rgba(255, 255, 255, 0.75);
+/* Underline cursor track beneath the sparkline baseline synchronized with animation */
+.sparkline-cursor-track {
+    display: flex;
+    gap: 2px;
+    margin-top: 2px;
+    height: 3px;
+    width: 100%;
+}
+
+.sparkline-cursor-cell {
+    flex: 1;
+    min-width: 2px;
+    border-radius: 2px;
+    background-color: transparent;
+    transition: background-color 0.12s ease;
+}
+
+.sparkline-cursor-active {
+    background-color: #00ff55;
+    box-shadow: 0 0 4px rgba(0, 255, 85, 0.8);
+}
+
+.sparkline-cursor-active.sparkline-cursor-now {
+    background-color: #ffff00;
+    box-shadow: 0 0 4px rgba(255, 255, 0, 0.85);
+}
+
+/* Compact single-row dry summary replacing empty bars when 2h forecast is dry */
+.sparkline-dry-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11px;
+    font-family: Arial, sans-serif;
+    line-height: 1.25;
+    padding: 1px 0;
+}
+
+.sparkline-dry-text {
+    color: #b0b0b0;
+}
+
+.sparkline-dry-horizon {
+    font-size: 10px;
+    color: #777;
+    white-space: nowrap;
 }
 
 .sparkline-axis {
@@ -540,6 +584,14 @@
 
 .rainradar-wrapper.rainradar-light .rainradar-chart-card .sparkline-bar-dry {
     background-color: rgba(0, 0, 0, 0.14);
+}
+
+.rainradar-wrapper.rainradar-light .rainradar-chart-card .sparkline-dry-text {
+    color: #444;
+}
+
+.rainradar-wrapper.rainradar-light .rainradar-chart-card .sparkline-dry-horizon {
+    color: #666;
 }
 
 .rainradar-wrapper.rainradar-light .rainradar-chart-card .sparkline-axis,

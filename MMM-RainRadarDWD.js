@@ -92,6 +92,9 @@
         LIGHT: "Light",
         HEAVY: "Heavy",
         DRY: "Dry",
+        NO_PRECIP_EXPECTED: "No precipitation expected",
+        DRY_AT_LOCATION: "Dry at location",
+        NEXT_2H: "next 2h",
         MIN: "Min",
         ERROR_TITLE: "Rain Radar",
         ERROR_NO_DATA: "No current data",
@@ -726,16 +729,42 @@
                 return;
             }
 
-            container.style.display = "flex";
-            const barsEl = el("div", "sparkline-bars");
+            const points = this.rainTimeline
+                .slice(0, MAX_SPARKLINE_BARS)
+                .filter(pt => pt && typeof pt === "object");
+            if (points.length === 0) {
+                container.style.display = "none";
+                container.replaceChildren();
+                return;
+            }
 
-            for (const point of this.rainTimeline.slice(0, MAX_SPARKLINE_BARS)) {
-                if (!point || typeof point !== "object") continue;
+            container.style.display = "flex";
+            const hasAnyRain = points.some(pt => {
+                const rawRate = Number(pt.rateMmH);
+                return Number.isFinite(rawRate) && rawRate > 0;
+            });
+
+            if (!hasAnyRain) {
+                const drySummary = el("div", "sparkline-dry-summary");
+                const dryKey = this.rainSummary && this.rainSummary.isNearbyOnly
+                    ? "DRY_AT_LOCATION"
+                    : "NO_PRECIP_EXPECTED";
+                drySummary.appendChild(el("span", "sparkline-dry-text", this.t(dryKey)));
+                drySummary.appendChild(el("span", "sparkline-dry-horizon", this.t("NEXT_2H")));
+                container.replaceChildren(drySummary);
+                return;
+            }
+
+            const barsEl = el("div", "sparkline-bars");
+            const cursorTrackEl = this.isChartOnlyMode() ? null : el("div", "sparkline-cursor-track");
+
+            for (const point of points) {
                 const bar = el("div", "sparkline-bar");
                 const rawRate = Number(point.rateMmH);
                 const rate = Number.isFinite(rawRate) && rawRate > 0 ? rawRate : 0;
+                const isWet = rate > 0;
 
-                if (rate > 0) {
+                if (isWet) {
                     const heightPct = Math.max(15, Math.round(Math.min(1, Math.sqrt(rate / 10)) * 100));
                     bar.style.height = `${heightPct}%`;
                     bar.style.backgroundColor = this.getIntensityColor(rate);
@@ -743,7 +772,14 @@
                     bar.classList.add("sparkline-bar-dry");
                 }
                 barsEl.appendChild(bar);
-                this.sparklineBars.push({ el: bar, mins: Number(point.mins) || 0 });
+
+                let cursorEl = null;
+                if (cursorTrackEl) {
+                    cursorEl = el("div", "sparkline-cursor-cell");
+                    cursorTrackEl.appendChild(cursorEl);
+                }
+
+                this.sparklineBars.push({ el: bar, cursorEl, mins: Number(point.mins) || 0, isWet });
             }
 
             const axisEl = el("div", "sparkline-axis");
@@ -751,7 +787,11 @@
             axisEl.appendChild(el("span", null, "+1h"));
             axisEl.appendChild(el("span", null, "+2h"));
 
-            container.replaceChildren(barsEl, axisEl);
+            if (cursorTrackEl) {
+                container.replaceChildren(barsEl, cursorTrackEl, axisEl);
+            } else {
+                container.replaceChildren(barsEl, axisEl);
+            }
         },
 
         updateSparklineCursor: function(frameMins) {
@@ -770,10 +810,23 @@
             }
             if (nextIdx === this.activeSparklineIdx) return;
             if (this.activeSparklineIdx >= 0 && this.sparklineBars[this.activeSparklineIdx]) {
-                this.sparklineBars[this.activeSparklineIdx].el.classList.remove("sparkline-bar-active");
+                const prev = this.sparklineBars[this.activeSparklineIdx];
+                prev.el.classList.remove("sparkline-bar-active");
+                if (prev.cursorEl) {
+                    prev.cursorEl.classList.remove("sparkline-cursor-active", "sparkline-cursor-now");
+                }
             }
             if (nextIdx >= 0 && this.sparklineBars[nextIdx]) {
-                this.sparklineBars[nextIdx].el.classList.add("sparkline-bar-active");
+                const next = this.sparklineBars[nextIdx];
+                if (next.isWet) {
+                    next.el.classList.add("sparkline-bar-active");
+                }
+                if (next.cursorEl) {
+                    next.cursorEl.classList.add("sparkline-cursor-active");
+                    if (next.mins === 0) {
+                        next.cursorEl.classList.add("sparkline-cursor-now");
+                    }
+                }
             }
             this.activeSparklineIdx = nextIdx;
         },

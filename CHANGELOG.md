@@ -4,17 +4,25 @@ All notable changes to this project will be documented in this file.
 
 
 ## [2.1.0] - Unreleased
-### What's New (User-Facing)
-- **Live Sparkline Cursor:** The 2-hour precipitation intensity bar chart below the map now highlights the active 5-minute bar in sync with the running forecast animation so you can immediately match clouds on the map to their intensity peak.
-- **Official DWD Weather Warning Badge (`showAlerts: true`):** Automatically displays a compact color-coded DWD severity badge (minor/moderate/severe/extreme) via Bright Sky `/alerts` whenever an official weather warning is active for your location.
-- **Compact Chart-Only Mode (`displayMode: "chartOnly"`):** Renders a slim 2-hour intensity chart, countdown, and optional DWD warning badge without map tiles or canvas GPU usage — ideal for compact displays or a second location (e.g., office/commute).
-- **Optional Location Label (`locationLabel`):** Add a short label (e.g., `"Home"` or `"Office"`) to clearly identify multiple radar instances side by side.
-- **Visual Search Radius Circle (`showSearchRadius: false`):** Optionally draw a subtle dashed circle on the map representing your configured `rainSearchRadius` in km.
-- **Optional `NOW` Frame Emphasis Pause (`nowFrameDelay: 0`):** Configure a brief pause (e.g., `800` ms) when crossing the current `0 min` frame so current precipitation stands out at a glance.
+### Added
+- Added a live synchronized underline cursor beneath the 2-hour precipitation sparkline (yellow at `NOW`, green for forecast frames, plus subtle highlight on active wet bars while keeping dry bars flat at 2px).
+- Added an official DWD weather warning badge (`showAlerts: true`) via Bright Sky `/alerts` with color-coded severity levels (`minor`, `moderate`, `severe`, `extreme`) and German/English labels.
+- Added a compact `displayMode: "chartOnly"` mode rendering a slim 2-hour intensity chart, countdown, and optional DWD warning badge without map tiles or canvas GPU load.
+- Added an optional `locationLabel` header prefix to distinguish multiple radar instances side by side.
+- Added an optional dashed `rainSearchRadius` circle overlay on the map (`showSearchRadius: false`).
+- Added an optional `nowFrameDelay` pause (default `0` ms) when crossing the `0 min` (`NOW`) frame during playback.
+- Added translation keys `DRY`, `NO_PRECIP_EXPECTED`, `DRY_AT_LOCATION`, and `NEXT_2H` to `translations/en.json` and `translations/de.json`.
 
-### Technical Changes & Maintenance
-- **`chartOnly` Lightweight Pipeline:** When `displayMode: "chartOnly"` is active, `node_helper.js` skips the full viewport radar download and `radarGrid` encoding completely, relying strictly on the compact detection probe (and parallel `/weather` + `/alerts` lookups).
-- **Translations & Schema:** Added `DRY` translation key (`en.json`, `de.json`) and synced `config.schema.json` with all new `2.1.0` options.
+### Changed
+- Collapsed the 2-hour sparkline bar chart into a clean single-row status summary (`No precipitation expected` / `Dry at location` · `next 2h`) whenever no precipitation is forecast at the configured location, preventing misleading raised cursor bars on dry timelines and giving the map more vertical space.
+- Optimized `displayMode: "chartOnly"` in `node_helper.js` to skip full viewport radar downloads and `radarGrid` encoding, using only the lightweight detection probe with parallel `/weather` and `/alerts` lookups.
+- Updated `config.schema.json` to cover all new `2.1.0` options.
+
+### Fixed
+- Fixed `config.schema.json` `$schema` URI (`http://json-schema.org/draft-07/schema#`) for strict Draft-07 JSON Schema validation.
+
+### Chores
+- Upgraded `.github/workflows/ci.yml` to `actions/checkout@v7`, `actions/setup-node@v7`, and `node --run` commands.
 
 ## [2.0.0] - 2026-12-18
 ### What's New (User-Facing)
