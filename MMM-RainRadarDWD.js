@@ -59,6 +59,7 @@
         TIMEOUT: "ERROR_REASON_TIMEOUT",
         NETWORK: "ERROR_REASON_NETWORK",
         NO_DATA: "ERROR_REASON_NO_DATA",
+        OUT_OF_COVERAGE: "ERROR_REASON_OUT_OF_COVERAGE",
         STALE_DATA: "ERROR_REASON_STALE_DATA",
         INVALID_RESPONSE: "ERROR_REASON_INVALID"
     };
@@ -103,6 +104,7 @@
         ERROR_REASON_TIMEOUT: "API request timed out",
         ERROR_REASON_NETWORK: "No network connection",
         ERROR_REASON_NO_DATA: "No DWD radar data available",
+        ERROR_REASON_OUT_OF_COVERAGE: "Location outside DWD radar coverage",
         ERROR_REASON_STALE_DATA: "DWD data outdated (check clock)",
         ERROR_REASON_INVALID: "Invalid API response",
         ERROR_REASON_UNKNOWN: "API temporarily unavailable"

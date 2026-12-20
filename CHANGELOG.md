@@ -11,7 +11,8 @@ All notable changes to this project will be documented in this file.
 - Added an optional `locationLabel` header prefix to distinguish multiple radar instances side by side.
 - Added an optional dashed `rainSearchRadius` circle overlay on the map (`showSearchRadius: false`).
 - Added an optional `nowFrameDelay` pause (default `0` ms) when crossing the `0 min` (`NOW`) frame during playback.
-- Added translation keys `DRY`, `NO_PRECIP_EXPECTED`, `DRY_AT_LOCATION`, and `NEXT_2H` to `translations/en.json` and `translations/de.json`.
+- Added immediate DWD coverage-bounds detection (`OUT_OF_COVERAGE`) in `node_helper.js` so coordinates outside the `1200×1100` DWD grid show a localized notice right away and stop unnecessary Bright Sky 404 polling.
+- Added translation keys `DRY`, `NO_PRECIP_EXPECTED`, `DRY_AT_LOCATION`, `NEXT_2H`, and `ERROR_REASON_OUT_OF_COVERAGE` to `translations/en.json` and `translations/de.json`.
 
 ### Changed
 - Collapsed the 2-hour sparkline bar chart into a clean single-row status summary (`No precipitation expected` / `Dry at location` · `next 2h`) whenever no precipitation is forecast at the configured location, preventing misleading raised cursor bars on dry timelines and giving the map more vertical space.

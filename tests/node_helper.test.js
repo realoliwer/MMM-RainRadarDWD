@@ -978,4 +978,32 @@ describe("node_helper.js", () => {
         assert.equal(urls.filter(u => u.includes("/alerts")).length, 0);
         assert.equal(notifications[0].payload.activeAlert, null);
     });
+
+    it("detects out-of-coverage coordinates immediately, emits OUT_OF_COVERAGE without API requests, and stops polling", async () => {
+        let fetchCount = 0;
+        global.fetch = async () => {
+            fetchCount++;
+            throw new Error("Should not call Bright Sky for out-of-coverage coordinates");
+        };
+
+        helper.socketNotificationReceived("CONFIG", {
+            instanceId: "inst_nyc",
+            lat: 40.7128,
+            lon: -74.0060,
+            alwaysVisible: false,
+            logLevel: "ERROR"
+        });
+
+        assert.equal(fetchCount, 0, "Must not send any HTTP request for out-of-coverage coordinates");
+        const nycState = helper.instances.get("inst_nyc");
+        assert.equal(nycState.isOutOfCoverage, true);
+        assert.equal(nycState.updateTimer, null, "Must not start regular polling timer when out of coverage");
+        assert.equal(nycState.retryTimer, null, "Must not schedule retries when out of coverage");
+
+        const errNotif = notifications.find(n => n.notification === "RADAR_ERROR" && n.payload.instanceId === "inst_nyc");
+        assert.ok(errNotif, "Must immediately send RADAR_ERROR for out-of-coverage coordinates");
+        assert.equal(errNotif.payload.code, "OUT_OF_COVERAGE");
+        assert.equal(errNotif.payload.isStale, true);
+        assert.ok(logs.some(([lvl, msg]) => lvl === "ERROR" && msg.includes("outside DWD radar coverage")));
+    });
 });

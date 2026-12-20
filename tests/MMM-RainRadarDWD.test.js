@@ -1132,7 +1132,20 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         loadingMod.clearDomCheckTimer();
         loadingMod.stopAnimation();
 
-        // 7) showErrorStatus: false suppresses RADAR_ERROR completely
+        // 7) OUT_OF_COVERAGE error displays localized coverage notice immediately
+        const { mod: nycMod } = createModuleHarness("de");
+        nycMod.config = { logLevel: "NONE", locationLabel: "New York", showErrorStatus: true };
+        nycMod.start();
+        nycMod.socketNotificationReceived("RADAR_ERROR", {
+            instanceId: nycMod.identifier,
+            code: "OUT_OF_COVERAGE",
+            status: null,
+            isStale: true
+        });
+        assert.equal(nycMod.domRefs.errorTitle.textContent, "Regenradar (New York): Keine aktuellen Daten");
+        assert.equal(nycMod.domRefs.errorReason.textContent, "Standort außerhalb der DWD-Radar-Abdeckung");
+
+        // 8) showErrorStatus: false suppresses RADAR_ERROR completely
         const { mod: silentMod } = createModuleHarness("en");
         silentMod.config = { logLevel: "NONE", showErrorStatus: false };
         silentMod.start();

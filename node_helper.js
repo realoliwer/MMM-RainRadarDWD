@@ -78,6 +78,7 @@ function resetInstanceCounters(state) {
     state.lastSuccessMs = 0;
     state.lastShown = false;
     state.hasCheckedOnce = false;
+    state.isOutOfCoverage = false;
 }
 
 function dedupeSortedByTimestamp(items) {
@@ -277,7 +278,7 @@ module.exports = NodeHelper.create({
     },
 
     scheduleRegularUpdates: function(state, isVisible) {
-        if (!this.isInstanceActive(state)) return;
+        if (!this.isInstanceActive(state) || state.isOutOfCoverage) return;
         const configuredInterval = parseFiniteNumber(state.config?.updateInterval, 600000, 60000, MAX_UPDATE_INTERVAL_MS);
         // When the radar is visible, cap polling at 5 minutes to stay aligned with DWD 5-min updates.
         const interval = isVisible ? Math.min(configuredInterval, VISIBLE_POLL_INTERVAL_MS) : configuredInterval;
@@ -967,6 +968,30 @@ module.exports = NodeHelper.create({
         const parsedLon = parseValidCoordinate(lon, -180, 180);
         if (parsedLat === null || parsedLon === null) {
             this.log("ERROR", `${this.formatInstanceTag(state.instanceId)}Invalid coordinates configured (lat=${lat}, lon=${lon}).`, config);
+            state.isCheckingWeather = false;
+            return;
+        }
+
+        const dwdPx = lonLatToDwdPixel(parsedLon, parsedLat);
+        const isInsideDwdGrid = Number.isFinite(dwdPx.row) && Number.isFinite(dwdPx.col)
+            && dwdPx.row >= 0 && dwdPx.row <= DWD_GRID_MAX_ROW
+            && dwdPx.col >= 0 && dwdPx.col <= DWD_GRID_MAX_COL;
+        if (!isInsideDwdGrid) {
+            state.isOutOfCoverage = true;
+            state.lastShown = false;
+            this.clearInstanceTimers(state);
+            this.log(
+                "ERROR",
+                `${this.formatInstanceTag(state.instanceId)}Configured coordinates (lat=${parsedLat}, lon=${parsedLon}) are outside DWD radar coverage. Stopping polling for this instance.`,
+                config
+            );
+            this.sendSocketNotification("RADAR_ERROR", {
+                instanceId: state.instanceId,
+                code: "OUT_OF_COVERAGE",
+                status: null,
+                consecutiveFailures: 1,
+                isStale: true
+            });
             state.isCheckingWeather = false;
             return;
         }
