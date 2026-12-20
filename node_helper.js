@@ -687,7 +687,8 @@ module.exports = NodeHelper.create({
                 count: active.length
             };
         } catch (error) {
-            this.log("INFO", `${tag}[Alerts] DWD alert lookup failed (${error.message}).`, config);
+            const level = typeof error?.message === "string" && error.message.includes("status 404") ? "DEBUG" : "INFO";
+            this.log(level, `${tag}[Alerts] DWD alert lookup failed (${error.message}).`, config);
             return null;
         }
     },
@@ -1007,7 +1008,7 @@ module.exports = NodeHelper.create({
             const clampedFuture = parseFiniteNumber(timeFuture, 120, 0, 120);
             const clampedSearchRadius = parseFiniteNumber(rainSearchRadius, 0, 0, MAX_SEARCH_RADIUS_KM);
             const isChartOnly = String(config.displayMode || "map").toLowerCase() === "chartonly";
-            const viewportQuery = this.computeViewportQuery(config);
+            const viewportQuery = isChartOnly ? null : this.computeViewportQuery(config);
             const detectDistanceMeters = Math.round(clampedSearchRadius * 1000);
             const forecastHorizon = Math.max(clampedShowWithin, SPARKLINE_HORIZON_MINUTES, clampedFuture);
             const fullStartMs = Math.min(baseNowMs - clampedPast * 60000, nowMs - RADAR_SLOT_MINUTES * 60000);

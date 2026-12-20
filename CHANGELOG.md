@@ -3,20 +3,22 @@
 All notable changes to this project will be documented in this file.
 
 
-## [2.1.0] - Unreleased
+## [2.1.0] - 2026-12-20
 ### Added
-- Added a live synchronized underline cursor beneath the 2-hour precipitation sparkline (yellow at `NOW`, green for forecast frames, plus subtle highlight on active wet bars while keeping dry bars flat at 2px).
-- Added an official DWD weather warning badge (`showAlerts: true`) via Bright Sky `/alerts` with color-coded severity levels (`minor`, `moderate`, `severe`, `extreme`) and German/English labels.
+- Added a live synchronized underline cursor beneath the 2-hour precipitation sparkline (yellow at `NOW`, green for forecast frames, plus subtle low-GPU highlight on active wet bars while keeping dry bars flat at 2px).
+- Added an official DWD weather warning badge (`showAlerts: true`) via Bright Sky `/alerts` with color-coded severity levels (`minor`, `moderate`, `severe`, `extreme`) and German/English labels (including high-contrast light-mode colors for `chartOnly`).
 - Added a compact `displayMode: "chartOnly"` mode rendering a slim 2-hour intensity chart, countdown, and optional DWD warning badge without map tiles or canvas GPU load.
 - Added an optional `locationLabel` header prefix to distinguish multiple radar instances side by side.
 - Added an optional dashed `rainSearchRadius` circle overlay on the map (`showSearchRadius: false`).
-- Added an optional `nowFrameDelay` pause (default `0` ms) when crossing the `0 min` (`NOW`) frame during playback.
+- Added an optional `nowFrameDelay` pause (default `0` ms) when crossing the `0 min` (`NOW`) frame during playback (including when `timePast: 0`).
 - Added immediate DWD coverage-bounds detection (`OUT_OF_COVERAGE`) in `node_helper.js` so coordinates outside the `1200×1100` DWD grid show a localized notice right away and stop unnecessary Bright Sky 404 polling.
 - Added translation keys `DRY`, `NO_PRECIP_EXPECTED`, `DRY_AT_LOCATION`, `NEXT_2H`, and `ERROR_REASON_OUT_OF_COVERAGE` to `translations/en.json` and `translations/de.json`.
 
 ### Changed
 - Collapsed the 2-hour sparkline bar chart into a clean single-row status summary (`No precipitation expected` / `Dry at location` · `next 2h`) whenever no precipitation is forecast at the configured location, preventing misleading raised cursor bars on dry timelines and giving the map more vertical space.
-- Optimized `displayMode: "chartOnly"` in `node_helper.js` to skip full viewport radar downloads and `radarGrid` encoding, using only the lightweight detection probe with parallel `/weather` and `/alerts` lookups.
+- Optimized footer rendering for Raspberry Pi GPU load (`contain: layout style paint` on `.rainradar-footer`, removed CSS `filter`/`box-shadow` blur transitions on sparkline bars/cursor, and O(1) frame-minute deduplication in `updateSparklineCursor`).
+- Optimized `displayMode: "chartOnly"` in `node_helper.js` to skip full viewport radar downloads, viewport query calculations, and `radarGrid` encoding, using only the lightweight detection probe with parallel `/weather` and `/alerts` lookups.
+- Downgraded expected foreign `/alerts` HTTP 404 responses to `DEBUG` logging instead of `INFO` so users in bordering DWD coverage regions do not get log noise.
 - Updated `config.schema.json` to cover all new `2.1.0` options.
 
 ### Fixed

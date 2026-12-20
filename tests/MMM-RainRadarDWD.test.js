@@ -1271,6 +1271,16 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         assert.equal(scheduledTimeouts[scheduledTimeouts.length - 1].delay, 800, "NOW crossing must pause for nowFrameDelay");
         mod.stopAnimation();
 
+        // Smooth nowFrameDelay also pauses when timePast=0 (NOW is frame index 0)
+        mod.renderer.radarFrames = [
+            mod.renderer.radarFrames[1],
+            mod.renderer.radarFrames[2]
+        ];
+        scheduledTimeouts.length = 0;
+        mod.startAnimation(true);
+        assert.equal(scheduledTimeouts[scheduledTimeouts.length - 1].delay, 800, "NOW at index 0 must also pause for nowFrameDelay");
+        mod.stopAnimation();
+
         // 2) chartOnly mode: compact card, zero map/canvas/timers, dry label + live update
         const { mod: chartMod, scheduledTimeouts: chartTimers } = createModuleHarness("de");
         chartMod.config = {

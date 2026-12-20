@@ -281,6 +281,10 @@
     top: 82px;
 }
 
+.rainradar-wrapper.has-countdown.has-alert.has-error .legend-pos-top {
+    top: 98px;
+}
+
 /* --- Docked Outside Footer (Sparkline + Compact Bottom Legend) --- */
 .rainradar-footer {
     flex-shrink: 0;
@@ -291,6 +295,7 @@
     flex-direction: column;
     gap: 5px;
     box-sizing: border-box;
+    contain: layout style paint;
 }
 
 /* Compact single-row legend when docked inside the footer */
@@ -342,18 +347,19 @@
     flex: 1;
     min-width: 2px;
     border-radius: 2px 2px 0 0;
-    transition: height 0.3s ease, filter 0.15s ease;
+    opacity: 0.82;
 }
 
 .sparkline-bar-dry {
     height: 2px;
+    opacity: 1;
     background-color: rgba(255, 255, 255, 0.16);
 }
 
-/* Gentle highlight on active wet bars (dry bars always stay flat at 2px) */
+/* Crisp low-GPU highlight on active wet bars (dry bars always stay flat at 2px) */
 .sparkline-bar-active {
-    filter: brightness(1.25);
-    box-shadow: 0 0 4px rgba(255, 255, 255, 0.85);
+    opacity: 1;
+    outline: 1px solid rgba(255, 255, 255, 0.8);
 }
 
 /* Underline cursor track beneath the sparkline baseline synchronized with animation */
@@ -370,17 +376,14 @@
     min-width: 2px;
     border-radius: 2px;
     background-color: transparent;
-    transition: background-color 0.12s ease;
 }
 
 .sparkline-cursor-active {
     background-color: #00ff55;
-    box-shadow: 0 0 4px rgba(0, 255, 85, 0.8);
 }
 
 .sparkline-cursor-active.sparkline-cursor-now {
     background-color: #ffff00;
-    box-shadow: 0 0 4px rgba(255, 255, 0, 0.85);
 }
 
 /* Compact single-row dry summary replacing empty bars when 2h forecast is dry */
@@ -580,6 +583,30 @@
 
 .rainradar-wrapper.rainradar-light .rainradar-chart-card .rainradar-countdown {
     color: #0077aa;
+}
+
+.rainradar-wrapper.rainradar-light .rainradar-chart-card .alert-severity-minor {
+    background: rgba(245, 196, 0, 0.18);
+    border-color: rgba(180, 134, 0, 0.7);
+    color: #7a5900;
+}
+
+.rainradar-wrapper.rainradar-light .rainradar-chart-card .alert-severity-moderate {
+    background: rgba(230, 126, 0, 0.16);
+    border-color: rgba(204, 102, 0, 0.75);
+    color: #9a4700;
+}
+
+.rainradar-wrapper.rainradar-light .rainradar-chart-card .alert-severity-severe {
+    background: rgba(211, 47, 47, 0.14);
+    border-color: rgba(198, 40, 40, 0.75);
+    color: #b71c1c;
+}
+
+.rainradar-wrapper.rainradar-light .rainradar-chart-card .alert-severity-extreme {
+    background: rgba(156, 39, 176, 0.14);
+    border-color: rgba(142, 36, 170, 0.75);
+    color: #6a1b9a;
 }
 
 .rainradar-wrapper.rainradar-light .rainradar-chart-card .sparkline-bar-dry {

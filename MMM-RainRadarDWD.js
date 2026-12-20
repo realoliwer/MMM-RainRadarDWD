@@ -420,6 +420,7 @@
             this.rainTimeline = [];
             this.sparklineBars = [];
             this.activeSparklineIdx = -1;
+            this.lastSparklineFrameMins = null;
             this.customTranslations = null;
 
             this.domRefs = {};
@@ -436,6 +437,7 @@
             this.animProgress = 0;
             this.lastTickMs = 0;
             this.lastDisplayedFrameIdx = -1;
+            this.pausedNowThisLoop = false;
             this.lastTimelineColor = null;
             this.lastTimelineTransform = null;
             this.resetPerfStats();
@@ -507,6 +509,7 @@
             this.lastTimelineTransform = null;
             this.sparklineBars = [];
             this.activeSparklineIdx = -1;
+            this.lastSparklineFrameMins = null;
 
             if (!this.showRadar) {
                 if (this.radarError && this.config.showErrorStatus) {
@@ -724,6 +727,7 @@
 
             this.sparklineBars = [];
             this.activeSparklineIdx = -1;
+            this.lastSparklineFrameMins = null;
 
             if (!this.rainTimeline || this.rainTimeline.length === 0) {
                 container.style.display = "none";
@@ -798,6 +802,8 @@
 
         updateSparklineCursor: function(frameMins) {
             if (!this.config.showRainChart || !this.sparklineBars || this.sparklineBars.length === 0) return;
+            if (frameMins === this.lastSparklineFrameMins) return;
+            this.lastSparklineFrameMins = frameMins;
             let nextIdx = -1;
             if (Number.isFinite(frameMins) && frameMins >= 0) {
                 let bestDiff = Infinity;
@@ -921,6 +927,7 @@
             this.rainTimeline = [];
             this.sparklineBars = [];
             this.activeSparklineIdx = -1;
+            this.lastSparklineFrameMins = null;
             this.pendingRadarGrid = null;
             this.clearDomCheckTimer();
             this.stopAnimation();
@@ -948,7 +955,7 @@
                 this.log("DEBUG", `Received RADAR_ERROR (code=${nextError.code}, status=${nextError.status ?? "n/a"}, stale=${nextError.isStale}).`);
 
                 if (this.showRadar) {
-                    if (!this.config.alwaysVisible && nextError.isStale) {
+                    if ((!this.config.alwaysVisible && nextError.isStale) || nextError.code === "OUT_OF_COVERAGE") {
                         this.resetVisibleRadarState();
                         this.updateDom(300);
                     } else {
@@ -1304,6 +1311,7 @@
             this.lastTimelineTransform = null;
             this.sparklineBars = [];
             this.activeSparklineIdx = -1;
+            this.lastSparklineFrameMins = null;
         },
 
         getExpectedPrecipText: function() {
@@ -1464,6 +1472,7 @@
                         return;
                     }
                     this.animProgress = 0;
+                    this.pausedNowThisLoop = false;
                     this.lastTickMs = getMonotonicMs();
                     this.renderFrameAt(0);
                     this.scheduleNextFrame();
@@ -1472,6 +1481,18 @@
             }
 
             const nowIdx = nowDelay > 0 ? frames.findIndex(f => f.mins === 0) : -1;
+            if (nowIdx === 0 && nowDelay > 0 && this.animProgress === 0 && !this.pausedNowThisLoop) {
+                this.pausedNowThisLoop = true;
+                this.animationTimer = setTimeout(() => {
+                    this.animationTimer = null;
+                    if (!this.renderer || this.renderer.radarFrames.length === 0 || this.isAnimationPaused() || !this.showRadar) {
+                        return;
+                    }
+                    this.lastTickMs = getMonotonicMs();
+                    this.scheduleNextFrame();
+                }, nowDelay);
+                return;
+            }
             const stepMins = parseConfigNumber(this.config.frameStep, 10, 5, 60);
             const segmentMs = Math.max(200, baseSpeedMs * (5 / stepMins));
             const targetFps = Math.round(parseConfigNumber(this.config.animationFps, DEFAULT_ANIMATION_FPS, 1, 30));
@@ -1536,6 +1557,7 @@
 
             const maxIdx = frames.length - 1;
             this.animProgress = resetToFirst ? 0 : Math.max(0, Math.min(this.animProgress, maxIdx));
+            if (resetToFirst) this.pausedNowThisLoop = false;
             this.lastTickMs = getMonotonicMs();
             this.lastDisplayedFrameIdx = -1;
             this.resetPerfStats();
