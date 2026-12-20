@@ -22,6 +22,8 @@ All notable changes to this project will be documented in this file.
 - Updated `config.schema.json` to cover all new `2.1.0` options.
 
 ### Fixed
+- Fixed `rainTimeline` timestamps being calculated relative to unrounded `nowMs` instead of the 5-minute `baseNowMs` slot boundary, which caused the live sparkline cursor to skip bar #2 (`+5 min`) right after `NOW` whenever a poll occurred late in a 5-minute window.
+- Fixed vertical overlay legends (`legendPosition: "left"` / `"right"`) and top overlay legends (`legendPosition: "top"`) overlapping the header on compact maps, and fixed `.rainradar-alert-badge` stretching full width in `displayMode: "chartOnly"`.
 - Fixed `config.schema.json` `$schema` URI (`http://json-schema.org/draft-07/schema#`) for strict Draft-07 JSON Schema validation.
 
 ### Chores

@@ -126,6 +126,7 @@
 /* Compact official DWD weather warning badge */
 .rainradar-alert-badge {
     display: inline-block;
+    align-self: flex-start;
     margin-top: 3px;
     padding: 1px 6px;
     border-radius: 3px;
@@ -235,9 +236,20 @@
 /* Configuration for Vertical placement (Left/Right overlay) */
 .legend-vertical {
     flex-direction: row;
-    height: 70%;
-    top: 50%;
-    transform: translateY(-50%);
+    bottom: 14px;
+    height: min(65%, calc(100% - 70px));
+    min-height: 52px;
+}
+
+.rainradar-wrapper.has-countdown .legend-vertical,
+.rainradar-wrapper.has-alert .legend-vertical,
+.rainradar-wrapper.has-error .legend-vertical {
+    height: min(62%, calc(100% - 86px));
+}
+
+.rainradar-wrapper.has-countdown.has-alert .legend-vertical,
+.rainradar-wrapper.has-countdown.has-error .legend-vertical {
+    height: min(58%, calc(100% - 100px));
 }
 
 .legend-vertical .legend-bar {
@@ -257,32 +269,32 @@
 }
 
 /* Legend Anchoring (when rendered as map overlay: top, left, right) */
-.legend-pos-top { top: 44px; }
+.legend-pos-top { top: 48px; }
 .legend-pos-left { left: 10px; }
 .legend-pos-right { right: 10px; }
 
 .rainradar-wrapper.has-countdown .legend-pos-top {
-    top: 58px;
+    top: 68px;
 }
 
 .rainradar-wrapper.has-error .legend-pos-top {
-    top: 62px;
+    top: 68px;
 }
 
 .rainradar-wrapper.has-countdown.has-error .legend-pos-top {
-    top: 76px;
+    top: 84px;
 }
 
 .rainradar-wrapper.has-alert .legend-pos-top {
-    top: 66px;
+    top: 72px;
 }
 
 .rainradar-wrapper.has-countdown.has-alert .legend-pos-top {
-    top: 82px;
+    top: 90px;
 }
 
 .rainradar-wrapper.has-countdown.has-alert.has-error .legend-pos-top {
-    top: 98px;
+    top: 106px;
 }
 
 /* --- Docked Outside Footer (Sparkline + Compact Bottom Legend) --- */

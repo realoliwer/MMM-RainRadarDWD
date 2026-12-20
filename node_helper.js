@@ -738,9 +738,10 @@ module.exports = NodeHelper.create({
     analyzeRadarFrames: function(radarData, nowMs, showIfRainWithin, minPrecipitation, rainSearchRadius = 0) {
         const { frames, rows, cols, latlonPosition } = radarData;
         const thresholdMmH = Math.max(0, Number(minPrecipitation) || 0);
+        const baseNowMs = Math.floor(nowMs / (RADAR_SLOT_MINUTES * 60000)) * (RADAR_SLOT_MINUTES * 60000);
         const triggerLimitMs = nowMs + showIfRainWithin * 60000;
         const activeStartMs = nowMs - RADAR_SLOT_MINUTES * 60000;
-        const sparklineEndMs = nowMs + SPARKLINE_HORIZON_MINUTES * 60000;
+        const sparklineEndMs = baseNowMs + SPARKLINE_HORIZON_MINUTES * 60000;
         const center = this.getCenterIndices(rows, cols, latlonPosition);
         const centerIndex = center.row * cols + center.col;
 
@@ -773,9 +774,9 @@ module.exports = NodeHelper.create({
             .filter(slot => Number.isFinite(slot.timestampMs) && slot.timestampMs > activeStartMs));
 
         const rainTimeline = slots
-            .filter(slot => slot.timestampMs <= sparklineEndMs)
+            .filter(slot => slot.timestampMs >= baseNowMs && slot.timestampMs <= sparklineEndMs)
             .map(slot => ({
-                mins: Math.max(0, slot.minsFromNow),
+                mins: Math.round((slot.timestampMs - baseNowMs) / 60000),
                 rateMmH: slot.centerRateMmH
             }));
 

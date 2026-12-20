@@ -1006,4 +1006,38 @@ describe("node_helper.js", () => {
         assert.equal(errNotif.payload.isStale, true);
         assert.ok(logs.some(([lvl, msg]) => lvl === "ERROR" && msg.includes("outside DWD radar coverage")));
     });
+
+    it("aligns rainTimeline slot minutes to baseNowMs (5-min slot boundary) so sparkline cursor never skips bar #2", () => {
+        // 10:59:03 UTC -> baseNowMs is 10:55:00 UTC (4 minutes after the 5-min slot boundary)
+        const baseSlotMs = Date.UTC(2026, 11, 20, 10, 55, 0);
+        const nowMs = baseSlotMs + 4 * 60000 + 3000;
+        const radarData = {
+            bbox: [303, 542, 305, 544],
+            rows: 3,
+            cols: 3,
+            latlonPosition: { x: 1, y: 1 },
+            frames: [0, 5, 10, 15].map(offsetMin => {
+                const values = new Uint16Array(9);
+                values[4] = 5; // 0.6 mm/h
+                return {
+                    timestamp: new Date(baseSlotMs + offsetMin * 60000).toISOString(),
+                    values
+                };
+            })
+        };
+
+        const analysis = helper.analyzeRadarFrames(radarData, nowMs, 120, 0.1, 0);
+        const grid = helper.buildRadarGridPayload(radarData, nowMs, 0, 120);
+
+        assert.deepEqual(
+            analysis.rainTimeline.map(p => p.mins),
+            [0, 5, 10, 15],
+            "rainTimeline must align to 5-minute baseNowMs boundaries (0, 5, 10, 15)"
+        );
+        assert.deepEqual(
+            analysis.rainTimeline.map(p => p.mins),
+            grid.frames.map(f => f.mins),
+            "rainTimeline minutes must match radarGrid frame minutes 1:1"
+        );
+    });
 });
