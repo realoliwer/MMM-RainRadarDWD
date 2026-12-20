@@ -1039,5 +1039,11 @@ describe("node_helper.js", () => {
             grid.frames.map(f => f.mins),
             "rainTimeline minutes must match radarGrid frame minutes 1:1"
         );
+
+        // Multi-instance log tag prefers sanitized locationLabel over raw instanceId
+        configureInstance({ lat: 53.5511, lon: 9.9937, locationLabel: "Home\n[1]", logLevel: "NONE" }, "inst_a");
+        configureInstance({ lat: 48.1351, lon: 11.5820, logLevel: "NONE" }, "inst_b");
+        assert.equal(helper.formatInstanceTag("inst_a"), "[Home 1] ");
+        assert.equal(helper.formatInstanceTag("inst_b"), "[inst_b] ");
     });
 });

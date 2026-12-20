@@ -20,6 +20,7 @@ All notable changes to this project will be documented in this file.
 - Optimized footer rendering for Raspberry Pi GPU load (`contain: layout style paint` on `.rainradar-footer`, removed CSS `filter`/`box-shadow` blur transitions on sparkline bars/cursor, and O(1) frame-minute deduplication in `updateSparklineCursor`).
 - Optimized `displayMode: "chartOnly"` in `node_helper.js` to skip full viewport radar downloads, viewport query calculations, and `radarGrid` encoding, using only the lightweight detection probe with parallel `/weather` and `/alerts` lookups.
 - Downgraded expected foreign `/alerts` HTTP 404 responses to `DEBUG` logging instead of `INFO` so users in bordering DWD coverage regions do not get log noise.
+- Improved multi-instance `node_helper.js` log readability by displaying configured `locationLabel` in log prefixes and appending a compact sparkline summary (`sparkline=N(0..120m, wet=M)`) to `DEBUG` `Analysis:` lines.
 - Updated `config.schema.json` to cover all new `2.1.0` options.
 
 ### Fixed

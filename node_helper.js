@@ -146,7 +146,13 @@ module.exports = NodeHelper.create({
     },
 
     formatInstanceTag: function(instanceId) {
-        return this.instances && this.instances.size > 1 ? `[${instanceId}] ` : "";
+        if (!this.instances || this.instances.size <= 1) return "";
+        const key = String(instanceId || "default");
+        const rawLabel = this.instances.get(key)?.config?.locationLabel;
+        const safeLabel = typeof rawLabel === "string"
+            ? rawLabel.replace(/[\r\n[\]]+/g, " ").trim().slice(0, 40)
+            : "";
+        return safeLabel ? `[${safeLabel}] ` : `[${key}] `;
     },
 
     logOutageFailure: function(state, message, errorInfo = { code: "UNKNOWN", status: null }) {
@@ -1117,9 +1123,14 @@ module.exports = NodeHelper.create({
             const gridDesc = radarGrid
                 ? `${radarGrid.rows}x${radarGrid.cols} (scale=${radarGrid.scale}, frames=${radarGrid.frames.length})`
                 : `${usedProbeOnly ? "probe" : "full"}(${radarData.rows}x${radarData.cols}, frames=${radarData.frames.length})`;
+            const tl = analysis.rainTimeline;
+            const tlWet = tl.filter(p => p.rateMmH > 0).length;
+            const sparklineDesc = tl.length > 0
+                ? `${tl.length}(${tl[0].mins}..${tl[tl.length - 1].mins}m, wet=${tlWet})`
+                : "0";
             this.log(
                 "DEBUG",
-                `${tag}Analysis: centerPeak=${analysis.stats.centerPeakMmH} mm/h, areaPeak(${clampedSearchRadius}km)=${analysis.stats.areaPeakMmH} mm/h, threshold=${thresholdMmH} mm/h | query=${queryDesc}, grid=${gridDesc}`,
+                `${tag}Analysis: centerPeak=${analysis.stats.centerPeakMmH} mm/h, areaPeak(${clampedSearchRadius}km)=${analysis.stats.areaPeakMmH} mm/h, threshold=${thresholdMmH} mm/h | query=${queryDesc}, grid=${gridDesc}, sparkline=${sparklineDesc}`,
                 config
             );
 
