@@ -16,6 +16,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 - Collapsed the 2-hour sparkline bar chart into a clean single-row status summary (`No precipitation expected` / `Dry at location` · `next 2h`) whenever no precipitation is forecast at the configured location, preventing misleading raised cursor bars on dry timelines and giving the map more vertical space.
+- Added a dedicated high-contrast precipitation color palette (`#0077ff` → `#00b844` → `#e6b800` → `#f06400` → `#d50032` → `#a300c4`) for bright/dashboard mode (`darkMode: false`) across radar clouds, sparkline bars, and legend bars so light precipitation stays clearly legible on bright OSM maps.
 - Optimized footer rendering for Raspberry Pi GPU load (`contain: layout style paint` on `.rainradar-footer`, removed CSS `filter`/`box-shadow` blur transitions on sparkline bars/cursor, and O(1) frame-minute deduplication in `updateSparklineCursor`).
 - Optimized `displayMode: "chartOnly"` in `node_helper.js` to skip full viewport radar downloads, viewport query calculations, and `radarGrid` encoding, using only the lightweight detection probe with parallel `/weather` and `/alerts` lookups.
 - Downgraded expected foreign `/alerts` HTTP 404 responses to `DEBUG` logging instead of `INFO` so users in bordering DWD coverage regions do not get log noise.
@@ -23,7 +24,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 - Fixed `rainTimeline` timestamps being calculated relative to unrounded `nowMs` instead of the 5-minute `baseNowMs` slot boundary, which caused the live sparkline cursor to skip bar #2 (`+5 min`) right after `NOW` whenever a poll occurred late in a 5-minute window.
-- Fixed vertical overlay legends (`legendPosition: "left"` / `"right"`) and top overlay legends (`legendPosition: "top"`) overlapping the header on compact maps, and fixed `.rainradar-alert-badge` stretching full width in `displayMode: "chartOnly"`.
+- Docked `legendPosition: "top"` as a compact single-row bar above the map (matching `"bottom"`), prevented vertical overlay legends (`"left"` / `"right"`) from overlapping headers on compact maps, and fixed `.rainradar-alert-badge` stretching full width in `displayMode: "chartOnly"`.
 - Fixed `config.schema.json` `$schema` URI (`http://json-schema.org/draft-07/schema#`) for strict Draft-07 JSON Schema validation.
 
 ### Chores

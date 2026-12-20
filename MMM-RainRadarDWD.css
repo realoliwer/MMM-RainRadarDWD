@@ -210,27 +210,14 @@
     box-sizing: border-box;
 }
 
-/* Configuration for Horizontal placement (Top overlay) */
-.legend-horizontal {
-    flex-direction: column;
-    width: 70%;
-    left: 50%;
-    transform: translateX(-50%);
-}
-
-.legend-horizontal .legend-bar {
-    height: 12px;
-    width: 100%;
-    background: linear-gradient(to right, #00e5ff, #00ff55, #ffee00, #ff8800, #ff1744, #ff00ff);
-    border-radius: 3px;
-    box-shadow: inset 0 0 3px rgba(0, 0, 0, 0.5);
-}
-
-.legend-horizontal .legend-labels {
-    display: flex;
-    justify-content: space-between;
-    margin-top: 4px;
-    font-weight: bold;
+/* Docked single-row top legend bar outside the map (legendPosition: "top") */
+.rainradar-header-legend {
+    flex-shrink: 0;
+    background: #000;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    padding: 5px 8px;
+    box-sizing: border-box;
+    contain: layout style paint;
 }
 
 /* Configuration for Vertical placement (Left/Right overlay) */
@@ -268,34 +255,9 @@
     font-weight: bold;
 }
 
-/* Legend Anchoring (when rendered as map overlay: top, left, right) */
-.legend-pos-top { top: 48px; }
+/* Legend Anchoring (when rendered as vertical map overlay: left, right) */
 .legend-pos-left { left: 10px; }
 .legend-pos-right { right: 10px; }
-
-.rainradar-wrapper.has-countdown .legend-pos-top {
-    top: 68px;
-}
-
-.rainradar-wrapper.has-error .legend-pos-top {
-    top: 68px;
-}
-
-.rainradar-wrapper.has-countdown.has-error .legend-pos-top {
-    top: 84px;
-}
-
-.rainradar-wrapper.has-alert .legend-pos-top {
-    top: 72px;
-}
-
-.rainradar-wrapper.has-countdown.has-alert .legend-pos-top {
-    top: 90px;
-}
-
-.rainradar-wrapper.has-countdown.has-alert.has-error .legend-pos-top {
-    top: 106px;
-}
 
 /* --- Docked Outside Footer (Sparkline + Compact Bottom Legend) --- */
 .rainradar-footer {
@@ -540,6 +502,15 @@
 
 .rainradar-wrapper.rainradar-light .rainradar-search-radius {
     border-color: rgba(0, 120, 215, 0.65);
+}
+
+/* High-contrast precipitation color scale for bright / dashboard maps (darkMode: false) */
+.rainradar-wrapper.rainradar-light .rainradar-custom-legend.legend-docked .legend-bar {
+    background: linear-gradient(to right, #0077ff, #00b844, #e6b800, #f06400, #d50032, #a300c4);
+}
+
+.rainradar-wrapper.rainradar-light .legend-vertical .legend-bar {
+    background: linear-gradient(to top, #0077ff, #00b844, #e6b800, #f06400, #d50032, #a300c4);
 }
 
 /* --- Compact Chart-Only Mode (displayMode: "chartOnly") --- */

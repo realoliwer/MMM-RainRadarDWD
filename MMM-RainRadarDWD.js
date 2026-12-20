@@ -547,13 +547,22 @@
             const hasChart = Boolean(this.config.showRainChart && this.rainTimeline.length > 0);
             const hasCountdown = Boolean(this.config.showCountdown && this.rainSummary);
             const hasAlert = Boolean(this.formatAlertBadgeText());
-            const hasDockedLegend = Boolean(this.config.showLegend && this.getValidLegendPosition() === "bottom");
+            const legendPos = this.getValidLegendPosition();
+            const hasTopLegend = Boolean(this.config.showLegend && legendPos === "top");
+            const hasDockedLegend = Boolean(this.config.showLegend && legendPos === "bottom");
 
             wrapper.classList.add(this.config.darkMode === false ? "rainradar-light" : "rainradar-dark");
             if (this.config.showTimeline) wrapper.classList.add("has-timeline");
             if (hasCountdown) wrapper.classList.add("has-countdown");
             if (hasAlert) wrapper.classList.add("has-alert");
             if (this.radarError && this.config.showErrorStatus) wrapper.classList.add("has-error");
+
+            if (hasTopLegend) {
+                const topLegendBar = el("div", "rainradar-header-legend");
+                topLegendBar.appendChild(this.buildLegendElement(true));
+                wrapper.appendChild(topLegendBar);
+                this.domRefs.topLegendBar = topLegendBar;
+            }
 
             const mapStage = el("div", "rainradar-map-stage");
             const mapEl = el("div", "rainradar-map");
@@ -570,7 +579,9 @@
             }
             if (this.config.showTimeline) mapStage.appendChild(this.buildTimelineElement());
             mapStage.appendChild(timeEl);
-            if (this.config.showLegend && !hasDockedLegend) mapStage.appendChild(this.buildLegendElement(false));
+            if (this.config.showLegend && !hasDockedLegend && !hasTopLegend) {
+                mapStage.appendChild(this.buildLegendElement(false));
+            }
 
             const markerEl = el("div", "rainradar-marker");
             markerEl.style.color = this.config.markerColor;
@@ -710,9 +721,18 @@
         },
 
         getIntensityColor: function(rateMmH) {
+            const isDark = this.config?.darkMode !== false;
             const lib = globalThis.MMMRainRadarDWD;
             if (lib && typeof lib.getIntensityColor === "function") {
-                return lib.getIntensityColor(rateMmH);
+                return lib.getIntensityColor(rateMmH, isDark);
+            }
+            if (!isDark) {
+                if (rateMmH < 1.2) return "#0077ff";
+                if (rateMmH < 4.0) return "#00b844";
+                if (rateMmH < 10.0) return "#e6b800";
+                if (rateMmH < 22.0) return "#f06400";
+                if (rateMmH < 35.0) return "#d50032";
+                return "#a300c4";
             }
             if (rateMmH < 1.2) return "#00e5ff";
             if (rateMmH < 4.0) return "#00ff55";

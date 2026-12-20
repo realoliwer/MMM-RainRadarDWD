@@ -266,12 +266,19 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         assert.ok(footer.children.includes(mod.domRefs.sparkline));
         assert.ok(mod.domRefs.legend.className.includes("legend-docked"));
 
-        // Sparkline intensity colors match radarRenderer COLOR_STOPS smoothly
+        // Sparkline intensity colors match radarRenderer COLOR_STOPS smoothly (dark & high-contrast light mode)
         assert.equal(mod.getIntensityColor(0.25), "rgb(0, 229, 255)");
         assert.equal(mod.getIntensityColor(1.2), "rgb(0, 255, 85)");
         assert.equal(mod.getIntensityColor(4.0), "rgb(255, 238, 0)");
         assert.equal(mod.getIntensityColor(50.0), "rgb(255, 0, 255)");
         assert.equal(mod.domRefs.sparkline.children[0].children[1].style.backgroundColor, mod.getIntensityColor(0.8));
+
+        mod.config.darkMode = false;
+        assert.equal(mod.getIntensityColor(0.25), "rgb(0, 119, 255)");
+        assert.equal(mod.getIntensityColor(1.2), "rgb(0, 184, 68)");
+        assert.equal(mod.getIntensityColor(4.0), "rgb(230, 184, 0)");
+        assert.equal(mod.getIntensityColor(50.0), "rgb(163, 0, 196)");
+        mod.config.darkMode = true;
 
         const attribution = stage.children.find(c => c.className === "rainradar-attribution");
         assert.ok(attribution.children[0].textContent.includes("DWD"));
@@ -282,6 +289,14 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         mod.config.showTimeline = false;
         mod.updateDom();
         assert.equal(mod.domRefs.timeline, undefined);
+
+        // legendPosition: "top" docks cleanly above mapStage without overlapping header or center marker
+        mod.config.legendPosition = "top";
+        mod.updateDom();
+        assert.ok(mod.domRefs.topLegendBar, "legendPosition: 'top' should render docked topLegendBar");
+        assert.equal(mod.domRefs.wrapper.children[0], mod.domRefs.topLegendBar);
+        assert.equal(mod.domRefs.wrapper.children[1], mod.domRefs.mapStage);
+        assert.ok(mod.domRefs.legend.className.includes("legend-docked"));
     });
 
     it("supports Mirror language, per-module override, nearby countdown, legacy overrides, and English fallback", async () => {

@@ -10,9 +10,9 @@ To keep your mirror clean, the module acts smartly: It stays completely hidden d
 ## Features
 * **Smooth, Pixel-Free Radar Animation:** Rain and snow clouds glide smoothly across the map — showing up to 2 hours of past movement and 2 hours of official DWD forecast.
 * **Smart Auto-Hide:** Stays completely hidden during dry weather and only appears when precipitation is expected at your location (or within a configurable radius) — with customizable drizzle filtering.
-* **Rain Countdown & 2-Hour Bar Chart:** Tells you at a glance when rain starts and how long it will last (e.g., `Rain in ~15 Min (~40 Min)`), paired with a compact 2-hour intensity chart.
-* **Rain, Snow, Sleet & Hail:** Automatically detects the type of incoming precipitation and displays the matching label (German and English included automatically).
-* **Mirror & Dashboard Ready:** Choose between a sleek dark map optimized for two-way mirrors and a bright full-color map for wall dashboards with adjustable opacity, top timeline bar, loop pause, and automatic alignment in any MagicMirror² position.
+* **Rain Countdown & 2-Hour Bar Chart:** Tells you at a glance when rain starts and how long it will last (e.g., `Rain in ~15 Min (~40 Min)`), paired with a compact 2-hour intensity chart with live underline cursor (and an ultra-compact `chartOnly` mode without map tiles).
+* **Rain, Snow, Sleet, Hail & DWD Warnings:** Automatically detects the type of incoming precipitation (German and English included) and displays an official color-coded DWD weather warning badge when alerts are active.
+* **Mirror & Dashboard Ready:** Choose between a sleek dark map optimized for two-way mirrors and a bright full-color map with a dedicated high-contrast radar palette for wall dashboards, plus multi-instance `locationLabel` support and automatic alignment in any MagicMirror² position.
 * **Lightweight & Plug-and-Play:** No `npm install`, no external libraries, and automatically pauses animations when hidden or switched away (e.g., in page carousels).
 
   
@@ -151,14 +151,14 @@ Configuration with all parameters and short explanation (see also table below):
 | `border` | String | `"none"` | CSS border property (e.g., `"2px solid #fff"`). |
 | `zoomLevel` | Number | `9` | Initial map zoom. (9-10 recommended for regional view). |
 | `cloudBlur` | Number | `12` | Value-space Gaussian smoothing strength applied to the raw radar grid before coloring (`0` = crisp bilinear interpolation only; higher values create softer cloud edges). |
-| `darkMode` | Boolean | `true` | `true` applies an inverted dark map style for two-way mirrors; `false` renders bright full-color OSM tiles ideal for wall dashboards. |
+| `darkMode` | Boolean | `true` | `true` applies an inverted dark map style for two-way mirrors; `false` renders bright full-color OSM tiles with a high-contrast precipitation color palette ideal for wall dashboards. |
 | `mapOpacity` | Number\|null | `null` | Opacity (`0.0`–`1.0`) of the base map. Leave `null` for automatic defaults (`0.4` when `darkMode: true`, `1.0` when `darkMode: false`). |
 | `radarOpacity` | Number | `0.7` | Opacity (`0.0`–`1.0`) of the radar cloud layer for mirror contrast fine-tuning. |
 | `mapTileUrl` | String | `"https://tile.openstreetmap.de/{z}/{x}/{y}.png"` | Custom XYZ map tile URL template (`{z}`, `{x}`, `{y}`, optional `{s}` subdomain). |
 | `markerSymbol` | String | `"fa-home"` | FontAwesome icon name for the center location marker. |
 | `markerColor` | String | `"#ff0000"`| Color of the center location marker. |
-| `showLegend` | Boolean | `true` | Show the custom CSS color scale (renders as a compact docked bar below the map when `legendPosition` is `"bottom"`). |
-| `legendPosition`| String | `"bottom"`| Position of the legend. Options: `"top"`, `"bottom"` (docked below map), `"left"`, `"right"`. |
+| `showLegend` | Boolean | `true` | Show the custom CSS color scale (renders as a compact docked bar outside the map when `legendPosition` is `"bottom"` or `"top"`). |
+| `legendPosition`| String | `"bottom"`| Position of the legend. Options: `"bottom"` (docked below map), `"top"` (docked above map), `"left"`, `"right"`. |
 | `showCountdown`| Boolean | `true` | Show the real-time start/duration countdown (e.g. `Rain in ~15 Min (~40 Min)`) below the frame timestamp. |
 | `showRainChart`| Boolean | `true` | Show the 2-hour mini precipitation intensity sparkline bar chart for your exact location docked cleanly below the map, with a live underline cursor synchronized to the forecast animation (automatically collapses into a compact dry summary row when no precipitation is expected). |
 | `showTimeline`| Boolean | `true` | Show the subtle animation progress bar with a `NOW` marker at the top edge above the timestamp (`false` hides it). |

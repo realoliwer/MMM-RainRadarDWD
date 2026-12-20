@@ -209,13 +209,13 @@
     "showLegend": {
       "type": "boolean",
       "title": "Show Legend",
-      "description": "Display the precipitation intensity color scale legend (docks as a compact bar below the map when legendPosition is 'bottom').",
+      "description": "Display the precipitation intensity color scale legend (docks as a compact bar outside the map when legendPosition is 'bottom' or 'top').",
       "default": true
     },
     "legendPosition": {
       "type": "string",
       "title": "Legend Position",
-      "description": "Placement of the color scale legend ('bottom' docks compactly below the map; 'top', 'left', and 'right' render as map overlays).",
+      "description": "Placement of the color scale legend ('bottom' and 'top' dock compactly outside the map; 'left' and 'right' render as vertical map overlays).",
       "enum": ["top", "bottom", "left", "right"],
       "default": "bottom"
     },
