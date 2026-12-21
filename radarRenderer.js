@@ -110,8 +110,8 @@
         return DEFAULT_MAP_TILE_URL;
     }
 
-    // Color stops matching the DWD intensity legend & 2h sparkline
-    const COLOR_STOPS = [
+    // Color stops matching the DWD intensity legend & 2h sparkline (dark mirror vs. high-contrast bright dashboard)
+    const COLOR_STOPS_DARK = [
         { mmh: 0.06, r: 0, g: 229, b: 255, a: 0.0 },
         { mmh: 0.25, r: 0, g: 229, b: 255, a: 0.58 },
         { mmh: 1.20, r: 0, g: 255, b: 85, a: 0.80 },
@@ -121,20 +121,31 @@
         { mmh: 35.0, r: 255, g: 0, b: 255, a: 1.0 }
     ];
 
-    function sampleColorStop(mmh) {
-        const clamped = Math.max(COLOR_STOPS[0].mmh, Math.min(COLOR_STOPS[COLOR_STOPS.length - 1].mmh, Number(mmh) || 0));
-        let s0 = COLOR_STOPS[0];
-        let s1 = COLOR_STOPS[COLOR_STOPS.length - 1];
-        for (let s = 0; s < COLOR_STOPS.length - 1; s++) {
-            if (clamped >= COLOR_STOPS[s].mmh && clamped <= COLOR_STOPS[s + 1].mmh) {
-                s0 = COLOR_STOPS[s];
-                s1 = COLOR_STOPS[s + 1];
+    const COLOR_STOPS_LIGHT = [
+        { mmh: 0.06, r: 0, g: 119, b: 255, a: 0.0 },
+        { mmh: 0.25, r: 0, g: 119, b: 255, a: 0.68 },
+        { mmh: 1.20, r: 0, g: 184, b: 68, a: 0.84 },
+        { mmh: 4.00, r: 230, g: 184, b: 0, a: 0.92 },
+        { mmh: 10.0, r: 240, g: 100, b: 0, a: 0.96 },
+        { mmh: 22.0, r: 213, g: 0, b: 50, a: 0.98 },
+        { mmh: 35.0, r: 163, g: 0, b: 196, a: 1.0 }
+    ];
+
+    function sampleColorStop(mmh, darkMode = true) {
+        const stops = darkMode === false ? COLOR_STOPS_LIGHT : COLOR_STOPS_DARK;
+        const clamped = Math.max(stops[0].mmh, Math.min(stops[stops.length - 1].mmh, Number(mmh) || 0));
+        let s0 = stops[0];
+        let s1 = stops[stops.length - 1];
+        for (let s = 0; s < stops.length - 1; s++) {
+            if (clamped >= stops[s].mmh && clamped <= stops[s + 1].mmh) {
+                s0 = stops[s];
+                s1 = stops[s + 1];
                 break;
             }
         }
 
         const span = Math.max(1e-6, s1.mmh - s0.mmh);
-        const t = s0 === COLOR_STOPS[0]
+        const t = s0 === stops[0]
             ? smoothstep(s0.mmh, s1.mmh, clamped)
             : Math.max(0, Math.min(1, (clamped - s0.mmh) / span));
 
@@ -146,21 +157,22 @@
         };
     }
 
-    function getIntensityColor(rateMmH) {
-        const { r, g, b } = sampleColorStop(rateMmH);
+    function getIntensityColor(rateMmH, darkMode = true) {
+        const { r, g, b } = sampleColorStop(rateMmH, darkMode);
         return `rgb(${r}, ${g}, ${b})`;
     }
 
-    function buildColorLut(radarOpacity) {
+    function buildColorLut(radarOpacity, darkMode = true) {
         const lut = new Uint8ClampedArray(LUT_SIZE * 4);
         const opacity = clampOpacity(radarOpacity, 0.7);
+        const minMmh = COLOR_STOPS_DARK[0].mmh;
 
         for (let i = 0; i < LUT_SIZE; i++) {
             const norm = i / (LUT_SIZE - 1);
             const mmh = norm * norm * LUT_MAX_MMH;
             const offset = i * 4;
 
-            if (mmh <= COLOR_STOPS[0].mmh) {
+            if (mmh <= minMmh) {
                 lut[offset] = 0;
                 lut[offset + 1] = 0;
                 lut[offset + 2] = 0;
@@ -168,7 +180,7 @@
                 continue;
             }
 
-            const c = sampleColorStop(mmh);
+            const c = sampleColorStop(mmh, darkMode);
             lut[offset] = c.r;
             lut[offset + 1] = c.g;
             lut[offset + 2] = c.b;
@@ -524,7 +536,7 @@
             this.gridScale = 1;
             this.radarFrames = [];
             this.motionVectors = [];
-            this.colorLut = buildColorLut(config.radarOpacity);
+            this.colorLut = buildColorLut(config.radarOpacity, config.darkMode !== false);
             this.colorLut32 = new Uint32Array(this.colorLut.buffer, this.colorLut.byteOffset, LUT_SIZE);
             this.canvasWidth = 0;
             this.canvasHeight = 0;
@@ -635,7 +647,7 @@
             this.gridRows = rows;
             this.gridCols = cols;
             this.gridScale = safeScale;
-            this.colorLut = buildColorLut(this.config.radarOpacity);
+            this.colorLut = buildColorLut(this.config.radarOpacity, this.config.darkMode !== false);
             this.colorLut32 = new Uint32Array(this.colorLut.buffer, this.colorLut.byteOffset, LUT_SIZE);
 
             const useDiscreteStep = !this.config.smoothAnimation;

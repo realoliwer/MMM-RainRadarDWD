@@ -59,6 +59,7 @@
         TIMEOUT: "ERROR_REASON_TIMEOUT",
         NETWORK: "ERROR_REASON_NETWORK",
         NO_DATA: "ERROR_REASON_NO_DATA",
+        OUT_OF_COVERAGE: "ERROR_REASON_OUT_OF_COVERAGE",
         STALE_DATA: "ERROR_REASON_STALE_DATA",
         INVALID_RESPONSE: "ERROR_REASON_INVALID"
     };
@@ -91,6 +92,10 @@
         LOADING: "Loading data...",
         LIGHT: "Light",
         HEAVY: "Heavy",
+        DRY: "Dry",
+        NO_PRECIP_EXPECTED: "No precipitation expected",
+        DRY_AT_LOCATION: "Dry at location",
+        NEXT_2H: "next 2h",
         MIN: "Min",
         ERROR_TITLE: "Rain Radar",
         ERROR_NO_DATA: "No current data",
@@ -99,6 +104,7 @@
         ERROR_REASON_TIMEOUT: "API request timed out",
         ERROR_REASON_NETWORK: "No network connection",
         ERROR_REASON_NO_DATA: "No DWD radar data available",
+        ERROR_REASON_OUT_OF_COVERAGE: "Location outside DWD radar coverage",
         ERROR_REASON_STALE_DATA: "DWD data outdated (check clock)",
         ERROR_REASON_INVALID: "Invalid API response",
         ERROR_REASON_UNKNOWN: "API temporarily unavailable"
@@ -116,11 +122,14 @@
             rainSearchRadius: 0,
             minPrecipitation: 0.1,
             alwaysVisible: false,
+            displayMode: "map",
+            locationLabel: null,
 
             timePast: 60,
             timeFuture: 120,
             frameStep: 10,
             animationSpeed: 2000,
+            nowFrameDelay: 0,
             loopEndDelay: 1500,
             smoothAnimation: true,
             animationFps: DEFAULT_ANIMATION_FPS,
@@ -141,6 +150,8 @@
             showCountdown: true,
             showRainChart: true,
             showTimeline: true,
+            showAlerts: true,
+            showSearchRadius: false,
             showErrorStatus: true,
 
             // --- Language & Optional Text Overrides ---
@@ -250,6 +261,46 @@
             }
         },
 
+        getLocationLabel: function() {
+            if (typeof this.config?.locationLabel !== "string") return "";
+            return this.config.locationLabel.trim().slice(0, 40);
+        },
+
+        isChartOnlyMode: function() {
+            return String(this.config?.displayMode || "map").toLowerCase() === "chartonly";
+        },
+
+        isGermanLanguage: function() {
+            const lang = String(this.config?.language || "auto").toLowerCase().trim();
+            if (lang === "de" || lang.startsWith("de-")) return true;
+            if (lang === "en" || lang.startsWith("en-")) return false;
+            return this.t("DRY") === "Trocken";
+        },
+
+        formatAlertBadgeText: function() {
+            if (!this.config.showAlerts || !this.activeAlert || typeof this.activeAlert !== "object") return "";
+            const text = this.isGermanLanguage()
+                ? (this.activeAlert.eventDe || this.activeAlert.eventEn || "")
+                : (this.activeAlert.eventEn || this.activeAlert.eventDe || "");
+            if (!text) return "";
+            const extra = Number(this.activeAlert.count) > 1 ? ` (+${Number(this.activeAlert.count) - 1})` : "";
+            return `⚠ ${text}${extra}`;
+        },
+
+        buildAlertBadgeElement: function() {
+            const text = this.formatAlertBadgeText();
+            if (!text) return null;
+            const rawSev = typeof this.activeAlert?.severity === "string" ? this.activeAlert.severity.toLowerCase() : "minor";
+            const safeSev = ["minor", "moderate", "severe", "extreme"].includes(rawSev) ? rawSev : "minor";
+            return el("div", `rainradar-alert-badge alert-severity-${safeSev}`, text);
+        },
+
+        getErrorTitleText: function() {
+            const loc = this.getLocationLabel();
+            const prefix = loc ? `${this.t("ERROR_TITLE")} (${loc})` : this.t("ERROR_TITLE");
+            return `${prefix}: ${this.t("ERROR_NO_DATA")}`;
+        },
+
         getLoadingOrErrorText: function() {
             return this.radarError && this.config.showErrorStatus
                 ? `⚠ ${this.t("ERROR_NO_DATA")} · ${this.formatErrorReason(this.radarError)}`
@@ -260,7 +311,7 @@
             if (!this.showRadar) {
                 if (this.radarError && this.config.showErrorStatus) {
                     if (this.domRefs.errorTitle) {
-                        this.domRefs.errorTitle.textContent = `${this.t("ERROR_TITLE")}: ${this.t("ERROR_NO_DATA")}`;
+                        this.domRefs.errorTitle.textContent = this.getErrorTitleText();
                     }
                     if (this.domRefs.errorReason) {
                         this.domRefs.errorReason.textContent = this.formatErrorReason(this.radarError);
@@ -277,6 +328,10 @@
             }
 
             this.updateRainChart();
+            if (this.isChartOnlyMode()) {
+                this.updateChartOnlyHeader();
+                return;
+            }
             const frames = this.renderer ? this.renderer.radarFrames : [];
             if (frames.length > 0) {
                 const idx = Math.min(Math.round(this.animProgress), frames.length - 1);
@@ -360,8 +415,12 @@
             this.isScreenOff = false;
             this.radarError = null;
             this.currentPrecipType = null;
+            this.activeAlert = null;
             this.rainSummary = null;
             this.rainTimeline = [];
+            this.sparklineBars = [];
+            this.activeSparklineIdx = -1;
+            this.lastSparklineFrameMins = null;
             this.customTranslations = null;
 
             this.domRefs = {};
@@ -378,6 +437,7 @@
             this.animProgress = 0;
             this.lastTickMs = 0;
             this.lastDisplayedFrameIdx = -1;
+            this.pausedNowThisLoop = false;
             this.lastTimelineColor = null;
             this.lastTimelineTransform = null;
             this.resetPerfStats();
@@ -406,7 +466,7 @@
             const effectiveFps = Math.round(parseConfigNumber(this.config.animationFps, DEFAULT_ANIMATION_FPS, 1, 30));
             this.log(
                 "INFO",
-                `Module version 2.0.0 started (zoom=${this.config.zoomLevel}, darkMode=${this.config.darkMode !== false}, smoothAnimation=${this.config.smoothAnimation}, fps=${effectiveFps}, language=${this.config.language}).`
+                `Module version 2.1.0 started (mode=${this.isChartOnlyMode() ? "chartOnly" : "map"}, zoom=${this.config.zoomLevel}, darkMode=${this.config.darkMode !== false}, smoothAnimation=${this.config.smoothAnimation}, fps=${effectiveFps}, language=${this.config.language}).`
             );
             const usedDeprecatedTextKeys = DEPRECATED_TEXT_KEYS.filter(
                 k => typeof this.config[k] === "string" && this.config[k].length > 0
@@ -439,14 +499,21 @@
             }
 
             const wrapper = el("div", "rainradar-wrapper");
+            const widthCss = formatCssDimension(this.config.width, "350px");
             wrapper.dataset.instanceId = this.getInstanceId();
-            wrapper.style.width = formatCssDimension(this.config.width, "350px");
+            wrapper.style.width = widthCss;
             wrapper.style.height = formatCssDimension(this.config.height, "350px");
             wrapper.style.border = this.config.border;
+            if (widthCss.toLowerCase() !== "auto") {
+                wrapper.classList.add("rainradar-container");
+            }
 
             this.domRefs = { wrapper };
             this.lastTimelineColor = null;
             this.lastTimelineTransform = null;
+            this.sparklineBars = [];
+            this.activeSparklineIdx = -1;
+            this.lastSparklineFrameMins = null;
 
             if (!this.showRadar) {
                 if (this.radarError && this.config.showErrorStatus) {
@@ -460,14 +527,46 @@
                 return wrapper;
             }
 
+            if (this.isChartOnlyMode()) {
+                wrapper.classList.add(this.config.darkMode === false ? "rainradar-light" : "rainradar-dark", "rainradar-chart-only");
+                wrapper.style.height = "auto";
+
+                const cardEl = el("div", "rainradar-chart-card");
+                const headerEl = el("div", "rainradar-chart-header");
+                this.domRefs.chartHeader = headerEl;
+                cardEl.appendChild(headerEl);
+                this.updateChartOnlyHeader();
+
+                cardEl.appendChild(this.buildRainChartElement());
+                if (this.config.showLegend) {
+                    cardEl.appendChild(this.buildLegendElement(true));
+                }
+                const attrEl = el("div", "rainradar-chart-attribution", "Radar: DWD");
+                cardEl.appendChild(attrEl);
+
+                wrapper.appendChild(cardEl);
+                return wrapper;
+            }
+
             const hasChart = Boolean(this.config.showRainChart && this.rainTimeline.length > 0);
             const hasCountdown = Boolean(this.config.showCountdown && this.rainSummary);
-            const hasDockedLegend = Boolean(this.config.showLegend && this.getValidLegendPosition() === "bottom");
+            const hasAlert = Boolean(this.formatAlertBadgeText());
+            const legendPos = this.getValidLegendPosition();
+            const hasTopLegend = Boolean(this.config.showLegend && legendPos === "top");
+            const hasDockedLegend = Boolean(this.config.showLegend && legendPos === "bottom");
 
             wrapper.classList.add(this.config.darkMode === false ? "rainradar-light" : "rainradar-dark");
             if (this.config.showTimeline) wrapper.classList.add("has-timeline");
             if (hasCountdown) wrapper.classList.add("has-countdown");
+            if (hasAlert) wrapper.classList.add("has-alert");
             if (this.radarError && this.config.showErrorStatus) wrapper.classList.add("has-error");
+
+            if (hasTopLegend) {
+                const topLegendBar = el("div", "rainradar-header-legend");
+                topLegendBar.appendChild(this.buildLegendElement(true));
+                wrapper.appendChild(topLegendBar);
+                this.domRefs.topLegendBar = topLegendBar;
+            }
 
             const mapStage = el("div", "rainradar-map-stage");
             const mapEl = el("div", "rainradar-map");
@@ -477,18 +576,30 @@
 
             mapStage.appendChild(mapEl);
             mapStage.appendChild(canvasEl);
+            const radiusRingEl = this.buildSearchRadiusElement();
+            if (radiusRingEl) {
+                mapStage.appendChild(radiusRingEl);
+                this.domRefs.searchRadius = radiusRingEl;
+            }
             if (this.config.showTimeline) mapStage.appendChild(this.buildTimelineElement());
             mapStage.appendChild(timeEl);
-            if (this.config.showLegend && !hasDockedLegend) mapStage.appendChild(this.buildLegendElement(false));
+            if (this.config.showLegend && !hasDockedLegend && !hasTopLegend) {
+                mapStage.appendChild(this.buildLegendElement(false));
+            }
 
-            const markerEl = el("div", "rainradar-marker");
-            markerEl.style.color = this.config.markerColor;
-            const safeMarkerSymbol = typeof this.config.markerSymbol === "string"
-                && /^[a-z0-9\s-]+$/i.test(this.config.markerSymbol.trim())
-                ? this.config.markerSymbol.trim()
-                : "fa-home";
-            markerEl.appendChild(el("i", `fas ${safeMarkerSymbol}`));
-            mapStage.appendChild(markerEl);
+            const rawMarker = this.config.markerSymbol;
+            const hideMarker = rawMarker === null || rawMarker === false
+                || (typeof rawMarker === "string" && rawMarker.trim() === "");
+            if (!hideMarker) {
+                const markerEl = el("div", "rainradar-marker");
+                markerEl.style.color = this.config.markerColor;
+                const safeMarkerSymbol = typeof rawMarker === "string"
+                    && /^[a-z0-9\s-]+$/i.test(rawMarker.trim())
+                    ? rawMarker.trim()
+                    : "fa-home";
+                markerEl.appendChild(el("i", `fas ${safeMarkerSymbol}`));
+                mapStage.appendChild(markerEl);
+            }
 
             const attributionEl = el("div", "rainradar-attribution");
             attributionEl.appendChild(document.createTextNode("Radar: DWD · © "));
@@ -515,10 +626,47 @@
             return wrapper;
         },
 
+        buildSearchRadiusElement: function() {
+            const radiusKm = parseConfigNumber(this.config.rainSearchRadius, 0, 0, MAX_SEARCH_RADIUS_KM);
+            if (!this.config.showSearchRadius || radiusKm <= 0) return null;
+            const lat = parseConfigNumber(this.config.lat, 53.5511, -85.0511, 85.0511);
+            const zoom = parseConfigNumber(this.config.zoomLevel, 9, 1, 18);
+            const cosLat = Math.max(Math.abs(Math.cos((lat * Math.PI) / 180)), 0.1);
+            const metersPerPixel = (156543.03392 * cosLat) / (2 ** zoom);
+            const diameterPx = Math.max(8, Math.round(((radiusKm * 1000) / metersPerPixel) * 2));
+            const ring = el("div", "rainradar-search-radius");
+            ring.style.width = `${diameterPx}px`;
+            ring.style.height = `${diameterPx}px`;
+            return ring;
+        },
+
+        updateChartOnlyHeader: function() {
+            const headerEl = this.domRefs.chartHeader;
+            if (!headerEl) return;
+
+            const rows = [];
+            const topRow = el("div", "rainradar-chart-title-row");
+            const loc = this.getLocationLabel();
+            if (loc) {
+                topRow.appendChild(el("span", "rainradar-location-label", `${loc} · `));
+            }
+            const countdownText = this.formatCountdownText();
+            const statusText = countdownText || (this.currentPrecipType ? this.getPrecipNoun() : this.t("DRY"));
+            topRow.appendChild(el("span", countdownText ? "rainradar-countdown" : "rainradar-chart-dry", statusText));
+            rows.push(topRow);
+
+            const alertEl = this.buildAlertBadgeElement();
+            if (alertEl) rows.push(alertEl);
+            if (this.radarError && this.config.showErrorStatus) {
+                rows.push(el("div", "rainradar-error-inline", `⚠ ${this.t("ERROR_STALE")} · ${this.formatErrorReason(this.radarError)}`));
+            }
+            headerEl.replaceChildren(...rows);
+        },
+
         buildErrorBoxElement: function() {
             const box = el("div", "rainradar-error-box");
             const header = el("div", "rainradar-error-header");
-            const title = el("span", "rainradar-error-title", `${this.t("ERROR_TITLE")}: ${this.t("ERROR_NO_DATA")}`);
+            const title = el("span", "rainradar-error-title", this.getErrorTitleText());
             const reason = el("div", "rainradar-error-reason", this.formatErrorReason(this.radarError));
 
             header.appendChild(el("i", "fas fa-exclamation-triangle rainradar-error-icon"));
@@ -560,16 +708,13 @@
             }
 
             const pos = this.getValidLegendPosition();
-            const orientationClass = (pos === "top" || pos === "bottom") ? "legend-horizontal" : "legend-vertical";
-            const legendEl = el("div", `rainradar-custom-legend ${orientationClass} legend-pos-${pos}`);
-            const labelsEl = el("div", "legend-labels");
-            const lightLabel = el("span", null, lightText);
-            const heavyLabel = el("span", null, heavyText);
+            const legendEl = el("div", `rainradar-custom-legend legend-vertical legend-pos-${pos}`);
+            const heavyLabel = el("span", "legend-vertical-label", heavyText);
+            const lightLabel = el("span", "legend-vertical-label", lightText);
 
-            labelsEl.appendChild(lightLabel);
-            labelsEl.appendChild(heavyLabel);
+            legendEl.appendChild(heavyLabel);
             legendEl.appendChild(barEl);
-            legendEl.appendChild(labelsEl);
+            legendEl.appendChild(lightLabel);
             Object.assign(this.domRefs, { legend: legendEl, legendLight: lightLabel, legendHeavy: heavyLabel });
             return legendEl;
         },
@@ -582,9 +727,18 @@
         },
 
         getIntensityColor: function(rateMmH) {
+            const isDark = this.config?.darkMode !== false;
             const lib = globalThis.MMMRainRadarDWD;
             if (lib && typeof lib.getIntensityColor === "function") {
-                return lib.getIntensityColor(rateMmH);
+                return lib.getIntensityColor(rateMmH, isDark);
+            }
+            if (!isDark) {
+                if (rateMmH < 1.2) return "#0077ff";
+                if (rateMmH < 4.0) return "#00b844";
+                if (rateMmH < 10.0) return "#e6b800";
+                if (rateMmH < 22.0) return "#f06400";
+                if (rateMmH < 35.0) return "#d50032";
+                return "#a300c4";
             }
             if (rateMmH < 1.2) return "#00e5ff";
             if (rateMmH < 4.0) return "#00ff55";
@@ -597,22 +751,52 @@
         populateRainChart: function(container) {
             if (!container) return;
 
+            this.sparklineBars = [];
+            this.activeSparklineIdx = -1;
+            this.lastSparklineFrameMins = null;
+
             if (!this.rainTimeline || this.rainTimeline.length === 0) {
                 container.style.display = "none";
                 container.replaceChildren();
                 return;
             }
 
-            container.style.display = "flex";
-            const barsEl = el("div", "sparkline-bars");
+            const points = this.rainTimeline
+                .slice(0, MAX_SPARKLINE_BARS)
+                .filter(pt => pt && typeof pt === "object");
+            if (points.length === 0) {
+                container.style.display = "none";
+                container.replaceChildren();
+                return;
+            }
 
-            for (const point of this.rainTimeline.slice(0, MAX_SPARKLINE_BARS)) {
-                if (!point || typeof point !== "object") continue;
+            container.style.display = "flex";
+            const hasAnyRain = points.some(pt => {
+                const rawRate = Number(pt.rateMmH);
+                return Number.isFinite(rawRate) && rawRate > 0;
+            });
+
+            if (!hasAnyRain) {
+                const drySummary = el("div", "sparkline-dry-summary");
+                const dryKey = this.rainSummary && this.rainSummary.isNearbyOnly
+                    ? "DRY_AT_LOCATION"
+                    : "NO_PRECIP_EXPECTED";
+                drySummary.appendChild(el("span", "sparkline-dry-text", this.t(dryKey)));
+                drySummary.appendChild(el("span", "sparkline-dry-horizon", this.t("NEXT_2H")));
+                container.replaceChildren(drySummary);
+                return;
+            }
+
+            const barsEl = el("div", "sparkline-bars");
+            const cursorTrackEl = this.isChartOnlyMode() ? null : el("div", "sparkline-cursor-track");
+
+            for (const point of points) {
                 const bar = el("div", "sparkline-bar");
                 const rawRate = Number(point.rateMmH);
                 const rate = Number.isFinite(rawRate) && rawRate > 0 ? rawRate : 0;
+                const isWet = rate > 0;
 
-                if (rate > 0) {
+                if (isWet) {
                     const heightPct = Math.max(15, Math.round(Math.min(1, Math.sqrt(rate / 10)) * 100));
                     bar.style.height = `${heightPct}%`;
                     bar.style.backgroundColor = this.getIntensityColor(rate);
@@ -620,6 +804,14 @@
                     bar.classList.add("sparkline-bar-dry");
                 }
                 barsEl.appendChild(bar);
+
+                let cursorEl = null;
+                if (cursorTrackEl) {
+                    cursorEl = el("div", "sparkline-cursor-cell");
+                    cursorTrackEl.appendChild(cursorEl);
+                }
+
+                this.sparklineBars.push({ el: bar, cursorEl, mins: Number(point.mins) || 0, isWet });
             }
 
             const axisEl = el("div", "sparkline-axis");
@@ -627,7 +819,50 @@
             axisEl.appendChild(el("span", null, "+1h"));
             axisEl.appendChild(el("span", null, "+2h"));
 
-            container.replaceChildren(barsEl, axisEl);
+            if (cursorTrackEl) {
+                container.replaceChildren(barsEl, cursorTrackEl, axisEl);
+            } else {
+                container.replaceChildren(barsEl, axisEl);
+            }
+        },
+
+        updateSparklineCursor: function(frameMins) {
+            if (!this.config.showRainChart || !this.sparklineBars || this.sparklineBars.length === 0) return;
+            if (frameMins === this.lastSparklineFrameMins) return;
+            this.lastSparklineFrameMins = frameMins;
+            let nextIdx = -1;
+            if (Number.isFinite(frameMins) && frameMins >= 0) {
+                let bestDiff = Infinity;
+                for (let i = 0; i < this.sparklineBars.length; i++) {
+                    const diff = Math.abs(this.sparklineBars[i].mins - frameMins);
+                    if (diff < bestDiff) {
+                        bestDiff = diff;
+                        nextIdx = i;
+                    }
+                }
+                if (bestDiff > 3) nextIdx = -1;
+            }
+            if (nextIdx === this.activeSparklineIdx) return;
+            if (this.activeSparklineIdx >= 0 && this.sparklineBars[this.activeSparklineIdx]) {
+                const prev = this.sparklineBars[this.activeSparklineIdx];
+                prev.el.classList.remove("sparkline-bar-active");
+                if (prev.cursorEl) {
+                    prev.cursorEl.classList.remove("sparkline-cursor-active", "sparkline-cursor-now");
+                }
+            }
+            if (nextIdx >= 0 && this.sparklineBars[nextIdx]) {
+                const next = this.sparklineBars[nextIdx];
+                if (next.isWet) {
+                    next.el.classList.add("sparkline-bar-active");
+                }
+                if (next.cursorEl) {
+                    next.cursorEl.classList.add("sparkline-cursor-active");
+                    if (next.mins === 0) {
+                        next.cursorEl.classList.add("sparkline-cursor-now");
+                    }
+                }
+            }
+            this.activeSparklineIdx = nextIdx;
         },
 
         updateRainChart: function() {
@@ -654,15 +889,22 @@
 
         updateTimeline: function(progressFloat) {
             const frames = this.renderer ? this.renderer.radarFrames : [];
-            if (!this.config.showTimeline || frames.length === 0) return;
+            if (frames.length === 0) return;
 
-            const progressEl = this.domRefs.timelineProgress;
-            const nowMarkerEl = this.domRefs.timelineNow;
             const total = frames.length;
             const safeProgress = Number.isFinite(progressFloat) ? progressFloat : 0;
             const clampedProgress = Math.max(0, Math.min(safeProgress, total - 1));
             const frameIdx = Math.min(Math.round(clampedProgress), total - 1);
             const item = frames[frameIdx];
+
+            if (item) {
+                this.updateSparklineCursor(item.mins);
+            }
+
+            if (!this.config.showTimeline) return;
+
+            const progressEl = this.domRefs.timelineProgress;
+            const nowMarkerEl = this.domRefs.timelineNow;
             const firstMins = frames[0].mins;
             const lastMins = frames[total - 1].mins;
             const span = lastMins - firstMins;
@@ -706,8 +948,12 @@
         resetVisibleRadarState: function() {
             this.showRadar = false;
             this.currentPrecipType = null;
+            this.activeAlert = null;
             this.rainSummary = null;
             this.rainTimeline = [];
+            this.sparklineBars = [];
+            this.activeSparklineIdx = -1;
+            this.lastSparklineFrameMins = null;
             this.pendingRadarGrid = null;
             this.clearDomCheckTimer();
             this.stopAnimation();
@@ -735,19 +981,23 @@
                 this.log("DEBUG", `Received RADAR_ERROR (code=${nextError.code}, status=${nextError.status ?? "n/a"}, stale=${nextError.isStale}).`);
 
                 if (this.showRadar) {
-                    if (!this.config.alwaysVisible && nextError.isStale) {
+                    if ((!this.config.alwaysVisible && nextError.isStale) || nextError.code === "OUT_OF_COVERAGE") {
                         this.resetVisibleRadarState();
                         this.updateDom(300);
                     } else {
                         if (this.domRefs.wrapper) {
                             this.domRefs.wrapper.classList.add("has-error");
                         }
-                        const frames = this.renderer ? this.renderer.radarFrames : [];
-                        if (frames.length > 0) {
-                            const idx = Math.min(Math.round(this.animProgress), frames.length - 1);
-                            this.updateTimeOverlay(frames[idx]);
-                        } else if (this.domRefs.time) {
-                            this.domRefs.time.textContent = `⚠ ${this.t("ERROR_NO_DATA")} · ${this.formatErrorReason(nextError)}`;
+                        if (this.isChartOnlyMode()) {
+                            this.updateChartOnlyHeader();
+                        } else {
+                            const frames = this.renderer ? this.renderer.radarFrames : [];
+                            if (frames.length > 0) {
+                                const idx = Math.min(Math.round(this.animProgress), frames.length - 1);
+                                this.updateTimeOverlay(frames[idx]);
+                            } else if (this.domRefs.time) {
+                                this.domRefs.time.textContent = `⚠ ${this.t("ERROR_NO_DATA")} · ${this.formatErrorReason(nextError)}`;
+                            }
                         }
                     }
                 } else if (this.domRefs.errorReason) {
@@ -767,6 +1017,9 @@
                 const wasHidden = !this.showRadar;
                 this.showRadar = true;
                 this.currentPrecipType = payload.precipType ?? null;
+                this.activeAlert = payload.activeAlert && typeof payload.activeAlert === "object" && !Array.isArray(payload.activeAlert)
+                    ? payload.activeAlert
+                    : null;
                 this.rainSummary = payload.rainSummary && typeof payload.rainSummary === "object" && !Array.isArray(payload.rainSummary)
                     ? payload.rainSummary
                     : null;
@@ -786,12 +1039,26 @@
                     this.pendingRadarGrid = payload.radarGrid;
                 }
 
+                if (this.isChartOnlyMode()) {
+                    if (wasHidden) {
+                        this.updateDom(0);
+                    } else {
+                        if (this.domRefs.wrapper) {
+                            this.domRefs.wrapper.classList.remove("has-error");
+                        }
+                        this.updateChartOnlyHeader();
+                        this.updateRainChart();
+                    }
+                    return;
+                }
+
                 if (wasHidden) {
                     this.updateDom(0);
                     if (!this.isAnimationPaused()) this.waitForMapContainer();
                 } else {
                     if (this.domRefs.wrapper) {
                         this.domRefs.wrapper.classList.toggle("has-countdown", Boolean(this.config.showCountdown && this.rainSummary));
+                        this.domRefs.wrapper.classList.toggle("has-alert", Boolean(this.formatAlertBadgeText()));
                         this.domRefs.wrapper.classList.remove("has-error");
                     }
                     this.updateRainChart();
@@ -857,7 +1124,7 @@
 
         applyRadarUpdate: function() {
             const lib = globalThis.MMMRainRadarDWD;
-            if (!this.showRadar || this.isAnimationPaused()) {
+            if (!this.showRadar || this.isChartOnlyMode() || this.isAnimationPaused()) {
                 return;
             }
             if (!lib) {
@@ -922,6 +1189,7 @@
         },
 
         waitForMapContainer: function() {
+            if (this.isChartOnlyMode()) return;
             this.clearDomCheckTimer();
             let retries = 0;
 
@@ -1067,6 +1335,9 @@
             this.lastDisplayedFrameIdx = -1;
             this.lastTimelineColor = null;
             this.lastTimelineTransform = null;
+            this.sparklineBars = [];
+            this.activeSparklineIdx = -1;
+            this.lastSparklineFrameMins = null;
         },
 
         getExpectedPrecipText: function() {
@@ -1129,6 +1400,10 @@
             const minutes = String(item.time.getMinutes()).padStart(2, "0");
 
             const frameRow = el("div", "rainradar-time-row");
+            const loc = this.getLocationLabel();
+            if (loc) {
+                frameRow.appendChild(el("span", "rainradar-location-label", `${loc} · `));
+            }
             const tagSpan = el("span", "rainradar-tag", tag);
             tagSpan.style.color = tagColor;
             frameRow.appendChild(tagSpan);
@@ -1136,6 +1411,8 @@
 
             const rows = [frameRow];
             if (countdownText) rows.push(el("div", "rainradar-countdown", countdownText));
+            const alertEl = this.buildAlertBadgeElement();
+            if (alertEl) rows.push(alertEl);
             if (this.radarError && this.config.showErrorStatus) {
                 rows.push(el("div", "rainradar-error-inline", `⚠ ${this.t("ERROR_STALE")} · ${this.formatErrorReason(this.radarError)}`));
             }
@@ -1191,19 +1468,22 @@
             }
 
             const baseSpeedMs = parseConfigNumber(this.config.animationSpeed, 2000, 200, 60000);
+            const nowDelay = parseConfigNumber(this.config.nowFrameDelay, 0, 0, 60000);
             const endDelay = parseConfigNumber(this.config.loopEndDelay, 1500, 0, 60000);
 
             // Discrete stepping mode
             if (!this.config.smoothAnimation) {
-                const isLast = Math.round(this.animProgress) >= maxIdx;
-                const delay = isLast ? baseSpeedMs + endDelay : baseSpeedMs;
+                const curIdx = Math.round(this.animProgress);
+                const isLast = curIdx >= maxIdx;
+                const isNowFrame = !isLast && nowDelay > 0 && frames[curIdx] && frames[curIdx].mins === 0;
+                const delay = isLast ? baseSpeedMs + endDelay : (isNowFrame ? baseSpeedMs + nowDelay : baseSpeedMs);
 
                 this.animationTimer = setTimeout(() => {
                     this.animationTimer = null;
                     if (!this.renderer || this.renderer.radarFrames.length === 0 || this.isAnimationPaused() || !this.showRadar) {
                         return;
                     }
-                    this.animProgress = isLast ? 0 : Math.min(maxIdx, Math.round(this.animProgress) + 1);
+                    this.animProgress = isLast ? 0 : Math.min(maxIdx, curIdx + 1);
                     this.renderFrameAt(this.animProgress);
                     this.scheduleNextFrame();
                 }, delay);
@@ -1218,6 +1498,7 @@
                         return;
                     }
                     this.animProgress = 0;
+                    this.pausedNowThisLoop = false;
                     this.lastTickMs = getMonotonicMs();
                     this.renderFrameAt(0);
                     this.scheduleNextFrame();
@@ -1225,6 +1506,19 @@
                 return;
             }
 
+            const nowIdx = nowDelay > 0 ? frames.findIndex(f => f.mins === 0) : -1;
+            if (nowIdx === 0 && nowDelay > 0 && this.animProgress === 0 && !this.pausedNowThisLoop) {
+                this.pausedNowThisLoop = true;
+                this.animationTimer = setTimeout(() => {
+                    this.animationTimer = null;
+                    if (!this.renderer || this.renderer.radarFrames.length === 0 || this.isAnimationPaused() || !this.showRadar) {
+                        return;
+                    }
+                    this.lastTickMs = getMonotonicMs();
+                    this.scheduleNextFrame();
+                }, nowDelay);
+                return;
+            }
             const stepMins = parseConfigNumber(this.config.frameStep, 10, 5, 60);
             const segmentMs = Math.max(200, baseSpeedMs * (5 / stepMins));
             const targetFps = Math.round(parseConfigNumber(this.config.animationFps, DEFAULT_ANIMATION_FPS, 1, 30));
@@ -1253,7 +1547,25 @@
                     }
                     const dt = Math.min(maxStepDt, elapsed);
                     this.lastTickMs = now;
-                    this.animProgress = Math.min(maxIdx, this.animProgress + (dt / segmentMs));
+                    const prevProgress = this.animProgress;
+                    const nextProgress = Math.min(maxIdx, prevProgress + (dt / segmentMs));
+
+                    // Optional brief emphasis pause when crossing the NOW (0 min) frame
+                    if (nowIdx > 0 && nowIdx < maxIdx && prevProgress < nowIdx && nextProgress >= nowIdx) {
+                        this.animProgress = nowIdx;
+                        this.renderFrameAt(nowIdx);
+                        this.animationTimer = setTimeout(() => {
+                            this.animationTimer = null;
+                            if (!this.renderer || this.renderer.radarFrames.length === 0 || this.isAnimationPaused() || !this.showRadar) {
+                                return;
+                            }
+                            this.lastTickMs = getMonotonicMs();
+                            this.scheduleNextFrame();
+                        }, nowDelay);
+                        return;
+                    }
+
+                    this.animProgress = nextProgress;
                     const renderStart = getMonotonicMs();
                     this.renderFrameAt(this.animProgress);
                     const renderCost = Math.max(0, getMonotonicMs() - renderStart);
@@ -1271,6 +1583,7 @@
 
             const maxIdx = frames.length - 1;
             this.animProgress = resetToFirst ? 0 : Math.max(0, Math.min(this.animProgress, maxIdx));
+            if (resetToFirst) this.pausedNowThisLoop = false;
             this.lastTickMs = getMonotonicMs();
             this.lastDisplayedFrameIdx = -1;
             this.resetPerfStats();

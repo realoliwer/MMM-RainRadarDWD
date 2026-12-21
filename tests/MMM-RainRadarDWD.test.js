@@ -266,12 +266,19 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         assert.ok(footer.children.includes(mod.domRefs.sparkline));
         assert.ok(mod.domRefs.legend.className.includes("legend-docked"));
 
-        // Sparkline intensity colors match radarRenderer COLOR_STOPS smoothly
+        // Sparkline intensity colors match radarRenderer COLOR_STOPS smoothly (dark & high-contrast light mode)
         assert.equal(mod.getIntensityColor(0.25), "rgb(0, 229, 255)");
         assert.equal(mod.getIntensityColor(1.2), "rgb(0, 255, 85)");
         assert.equal(mod.getIntensityColor(4.0), "rgb(255, 238, 0)");
         assert.equal(mod.getIntensityColor(50.0), "rgb(255, 0, 255)");
         assert.equal(mod.domRefs.sparkline.children[0].children[1].style.backgroundColor, mod.getIntensityColor(0.8));
+
+        mod.config.darkMode = false;
+        assert.equal(mod.getIntensityColor(0.25), "rgb(0, 119, 255)");
+        assert.equal(mod.getIntensityColor(1.2), "rgb(0, 184, 68)");
+        assert.equal(mod.getIntensityColor(4.0), "rgb(230, 184, 0)");
+        assert.equal(mod.getIntensityColor(50.0), "rgb(163, 0, 196)");
+        mod.config.darkMode = true;
 
         const attribution = stage.children.find(c => c.className === "rainradar-attribution");
         assert.ok(attribution.children[0].textContent.includes("DWD"));
@@ -282,6 +289,32 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         mod.config.showTimeline = false;
         mod.updateDom();
         assert.equal(mod.domRefs.timeline, undefined);
+
+        // legendPosition: "top" docks cleanly above mapStage without overlapping header or center marker
+        mod.config.legendPosition = "top";
+        mod.updateDom();
+        assert.ok(mod.domRefs.topLegendBar, "legendPosition: 'top' should render docked topLegendBar");
+        assert.equal(mod.domRefs.wrapper.children[0], mod.domRefs.topLegendBar);
+        assert.equal(mod.domRefs.wrapper.children[1], mod.domRefs.mapStage);
+        assert.ok(mod.domRefs.legend.className.includes("legend-docked"));
+        assert.ok(mod.domRefs.wrapper.classList.contains("rainradar-container"));
+
+        // width: "auto" must NOT attach rainradar-container (prevents container-type: inline-size collapse)
+        mod.config.width = "auto";
+        mod.updateDom();
+        assert.equal(mod.domRefs.wrapper.classList.contains("rainradar-container"), false);
+        mod.config.width = "350px";
+
+        // markerSymbol: null or "" hides the center marker cleanly
+        mod.config.markerSymbol = null;
+        mod.updateDom();
+        assert.equal(mod.domRefs.mapStage.children.some(c => c.className === "rainradar-marker"), false);
+        mod.config.markerSymbol = "   ";
+        mod.updateDom();
+        assert.equal(mod.domRefs.mapStage.children.some(c => c.className === "rainradar-marker"), false);
+        mod.config.markerSymbol = "fa-home";
+        mod.updateDom();
+        assert.equal(mod.domRefs.mapStage.children.some(c => c.className === "rainradar-marker"), true);
     });
 
     it("supports Mirror language, per-module override, nearby countdown, legacy overrides, and English fallback", async () => {
@@ -585,6 +618,9 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
 
         assert.equal(mod.domRefs.footer.style.display, "none");
         assert.ok(mod.domRefs.legend.className.includes("legend-pos-right"));
+        assert.equal(mod.domRefs.legend.children[0], mod.domRefs.legendHeavy);
+        assert.equal(mod.domRefs.legend.children[1].className, "legend-bar");
+        assert.equal(mod.domRefs.legend.children[2], mod.domRefs.legendLight);
 
         const baseMs = Date.UTC(2026, 11, 13, 10, 0, 0);
         const emptyB64 = Buffer.from([0, 9]).toString("base64");
@@ -1132,7 +1168,20 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
         loadingMod.clearDomCheckTimer();
         loadingMod.stopAnimation();
 
-        // 7) showErrorStatus: false suppresses RADAR_ERROR completely
+        // 7) OUT_OF_COVERAGE error displays localized coverage notice immediately
+        const { mod: nycMod } = createModuleHarness("de");
+        nycMod.config = { logLevel: "NONE", locationLabel: "New York", showErrorStatus: true };
+        nycMod.start();
+        nycMod.socketNotificationReceived("RADAR_ERROR", {
+            instanceId: nycMod.identifier,
+            code: "OUT_OF_COVERAGE",
+            status: null,
+            isStale: true
+        });
+        assert.equal(nycMod.domRefs.errorTitle.textContent, "Regenradar (New York): Keine aktuellen Daten");
+        assert.equal(nycMod.domRefs.errorReason.textContent, "Standort außerhalb der DWD-Radar-Abdeckung");
+
+        // 8) showErrorStatus: false suppresses RADAR_ERROR completely
         const { mod: silentMod } = createModuleHarness("en");
         silentMod.config = { logLevel: "NONE", showErrorStatus: false };
         silentMod.start();
@@ -1143,5 +1192,170 @@ describe("MMM-RainRadarDWD.js, radarRenderer.js & metadata", () => {
             isStale: true
         });
         assert.equal(silentMod.radarError, null);
+    });
+
+    it("supports sparkline cursor sync, DWD alert badges, search radius ring, locationLabel, nowFrameDelay, and chartOnly mode", () => {
+        // 1) Map mode with locationLabel, showSearchRadius, showAlerts, nowFrameDelay, and live sparkline cursor
+        const { mod, scheduledTimeouts, context } = createModuleHarness("de");
+        let fakeNow = 10000;
+        context.performance = { now: () => fakeNow };
+        mod.config = {
+            logLevel: "NONE",
+            locationLabel: "Zuhause",
+            rainSearchRadius: 5,
+            showSearchRadius: true,
+            showAlerts: true,
+            nowFrameDelay: 800,
+            smoothAnimation: true,
+            animationFps: 15,
+            animationSpeed: 1000,
+            frameStep: 10
+        };
+        mod.start();
+
+        const baseMs = Date.UTC(2026, 11, 18, 12, 0, 0);
+        const emptyB64 = Buffer.from([0, 9]).toString("base64");
+        mod.socketNotificationReceived("SHOW_RADAR", {
+            instanceId: mod.identifier,
+            show: true,
+            precipType: "rain",
+            activeAlert: { severity: "severe", eventDe: "STARKREGEN", eventEn: "heavy rain", count: 2 },
+            rainSummary: { isOngoing: false, isNearbyOnly: false, startsInMin: 10, durationMin: 20, continuesBeyondForecast: false, peakRateMmH: 4.5 },
+            rainTimeline: [
+                { mins: 0, rateMmH: 0 },
+                { mins: 5, rateMmH: 0.5 },
+                { mins: 10, rateMmH: 4.5 }
+            ],
+            radarGrid: {
+                bbox: [303, 542, 305, 544],
+                rows: 3,
+                cols: 3,
+                scale: 1,
+                frames: [
+                    { timestamp: new Date(baseMs - 5 * 60000).toISOString(), mins: -5, b64: emptyB64 },
+                    { timestamp: new Date(baseMs).toISOString(), mins: 0, b64: emptyB64 },
+                    { timestamp: new Date(baseMs + 5 * 60000).toISOString(), mins: 5, b64: emptyB64 },
+                    { timestamp: new Date(baseMs + 10 * 60000).toISOString(), mins: 10, b64: emptyB64 }
+                ]
+            }
+        });
+        mod.applyRadarUpdate();
+
+        // Search radius circle rendered with positive pixel diameter
+        assert.ok(mod.domRefs.searchRadius, "showSearchRadius should render dashed circle element");
+        assert.ok(parseInt(mod.domRefs.searchRadius.style.width, 10) >= 8);
+
+        // Location label and localized DWD alert badge rendered in overlay
+        const overlayText = JSON.stringify(mod.domRefs.time.children);
+        assert.ok(overlayText.includes("Zuhause · "));
+        assert.ok(overlayText.includes("⚠ STARKREGEN (+1)"));
+        assert.ok(overlayText.includes("alert-severity-severe"));
+
+        // Live sparkline underline cursor tracks forecast bars, never raises dry bars, and clears on past frames
+        mod.updateTimeline(0); // -5 min (past) -> no active bar/cursor
+        assert.equal(mod.activeSparklineIdx, -1);
+        mod.updateTimeline(1); // 0 min (NOW, dry bar in wet timeline) -> underline cursor yellow, dry bar NOT highlighted
+        assert.equal(mod.activeSparklineIdx, 0);
+        assert.equal(mod.sparklineBars[0].el.classList.contains("sparkline-bar-active"), false);
+        assert.equal(mod.sparklineBars[0].cursorEl.classList.contains("sparkline-cursor-active"), true);
+        assert.equal(mod.sparklineBars[0].cursorEl.classList.contains("sparkline-cursor-now"), true);
+        mod.updateTimeline(2); // +5 min (wet bar) -> underline cursor green, wet bar highlighted, NOW cleared
+        assert.equal(mod.activeSparklineIdx, 1);
+        assert.equal(mod.sparklineBars[0].cursorEl.classList.contains("sparkline-cursor-active"), false);
+        assert.equal(mod.sparklineBars[0].cursorEl.classList.contains("sparkline-cursor-now"), false);
+        assert.equal(mod.sparklineBars[1].el.classList.contains("sparkline-bar-active"), true);
+        assert.equal(mod.sparklineBars[1].cursorEl.classList.contains("sparkline-cursor-active"), true);
+        assert.equal(mod.sparklineBars[1].cursorEl.classList.contains("sparkline-cursor-now"), false);
+        mod.updateTimeline(3); // +10 min -> index 2 highlighted, index 1 cleared
+        assert.equal(mod.activeSparklineIdx, 2);
+        assert.equal(mod.sparklineBars[1].el.classList.contains("sparkline-bar-active"), false);
+        assert.equal(mod.sparklineBars[1].cursorEl.classList.contains("sparkline-cursor-active"), false);
+        assert.equal(mod.sparklineBars[2].el.classList.contains("sparkline-bar-active"), true);
+        assert.equal(mod.sparklineBars[2].cursorEl.classList.contains("sparkline-cursor-active"), true);
+
+        // Dry timeline collapses sparkline into compact status row (with distinct text for nearby-only rain)
+        mod.rainSummary = null;
+        mod.rainTimeline = [{ mins: 0, rateMmH: 0 }, { mins: 5, rateMmH: 0 }];
+        mod.updateRainChart();
+        assert.equal(mod.sparklineBars.length, 0);
+        assert.equal(mod.domRefs.sparkline.children[0].className, "sparkline-dry-summary");
+        assert.ok(JSON.stringify(mod.domRefs.sparkline.children[0]).includes("Kein Niederschlag erwartet"));
+        assert.ok(JSON.stringify(mod.domRefs.sparkline.children[0]).includes("nächste 2 h"));
+
+        mod.rainSummary = { isNearbyOnly: true, isOngoing: true, startsInMin: 0, durationMin: 0, continuesBeyondForecast: false };
+        mod.updateRainChart();
+        assert.ok(JSON.stringify(mod.domRefs.sparkline.children[0]).includes("Am Standort trocken"));
+
+        // Restore wet timeline for remaining checks
+        mod.rainSummary = { isOngoing: false, isNearbyOnly: false, startsInMin: 10, durationMin: 20, continuesBeyondForecast: false, peakRateMmH: 4.5 };
+        mod.rainTimeline = [
+            { mins: 0, rateMmH: 0 },
+            { mins: 5, rateMmH: 0.5 },
+            { mins: 10, rateMmH: 4.5 }
+        ];
+        mod.updateRainChart();
+
+        // Smooth nowFrameDelay pauses for 800ms when crossing NOW frame (index 1)
+        mod.stopAnimation();
+        scheduledTimeouts.length = 0;
+        mod.animProgress = 0.85;
+        mod.lastTickMs = 10000;
+        mod.scheduleNextFrame();
+        fakeNow = 10150;
+        scheduledTimeouts[scheduledTimeouts.length - 1].fn();
+        assert.equal(mod.animProgress, 1, "Crossing NOW frame should snap cleanly to nowIdx");
+        assert.equal(scheduledTimeouts[scheduledTimeouts.length - 1].delay, 800, "NOW crossing must pause for nowFrameDelay");
+        mod.stopAnimation();
+
+        // Smooth nowFrameDelay also pauses when timePast=0 (NOW is frame index 0)
+        mod.renderer.radarFrames = [
+            mod.renderer.radarFrames[1],
+            mod.renderer.radarFrames[2]
+        ];
+        scheduledTimeouts.length = 0;
+        mod.startAnimation(true);
+        assert.equal(scheduledTimeouts[scheduledTimeouts.length - 1].delay, 800, "NOW at index 0 must also pause for nowFrameDelay");
+        mod.stopAnimation();
+
+        // 2) chartOnly mode: compact card, zero map/canvas/timers, dry label + live update
+        const { mod: chartMod, scheduledTimeouts: chartTimers } = createModuleHarness("de");
+        chartMod.config = {
+            logLevel: "NONE",
+            displayMode: "chartOnly",
+            locationLabel: "Büro",
+            alwaysVisible: true,
+            showAlerts: true
+        };
+        chartMod.start();
+        chartMod.socketNotificationReceived("SHOW_RADAR", {
+            instanceId: chartMod.identifier,
+            show: true,
+            precipType: null,
+            activeAlert: null,
+            rainSummary: null,
+            rainTimeline: [{ mins: 0, rateMmH: 0 }, { mins: 5, rateMmH: 0 }],
+            radarGrid: null
+        });
+        assert.equal(chartMod.domRefs.map, undefined, "chartOnly must not create map container");
+        assert.equal(chartMod.domRefs.canvas, undefined, "chartOnly must not create canvas");
+        assert.equal(chartTimers.length, 0, "chartOnly must not start animation timers");
+        const dryCardText = JSON.stringify(chartMod.domRefs.chartHeader.children);
+        assert.ok(dryCardText.includes("Büro · "));
+        assert.ok(dryCardText.includes("Trocken"));
+
+        // Live rain + alert update in chartOnly updates header & bars without spawning timers
+        chartMod.socketNotificationReceived("SHOW_RADAR", {
+            instanceId: chartMod.identifier,
+            show: true,
+            precipType: "rain",
+            activeAlert: { severity: "moderate", eventDe: "STURMBÖEN", eventEn: "gale-force gusts", count: 1 },
+            rainSummary: { isOngoing: false, isNearbyOnly: false, startsInMin: 20, durationMin: 30, continuesBeyondForecast: false, peakRateMmH: 2.0 },
+            rainTimeline: [{ mins: 0, rateMmH: 0 }, { mins: 20, rateMmH: 2.0 }],
+            radarGrid: null
+        });
+        const wetCardText = JSON.stringify(chartMod.domRefs.chartHeader.children);
+        assert.ok(wetCardText.includes("Regen in ~20 Min (~30 Min)"));
+        assert.ok(wetCardText.includes("⚠ STURMBÖEN"));
+        assert.equal(chartTimers.length, 0);
     });
 });

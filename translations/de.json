@@ -16,6 +16,10 @@
   "LOADING": "Lade Daten...",
   "LIGHT": "Leicht",
   "HEAVY": "Stark",
+  "DRY": "Trocken",
+  "NO_PRECIP_EXPECTED": "Kein Niederschlag erwartet",
+  "DRY_AT_LOCATION": "Am Standort trocken",
+  "NEXT_2H": "nächste 2 h",
   "MIN": "Min",
   "ERROR_TITLE": "Regenradar",
   "ERROR_NO_DATA": "Keine aktuellen Daten",
@@ -24,6 +28,7 @@
   "ERROR_REASON_TIMEOUT": "API-Zeitüberschreitung (Timeout)",
   "ERROR_REASON_NETWORK": "Keine Netzwerkverbindung",
   "ERROR_REASON_NO_DATA": "Keine DWD-Radardaten verfügbar",
+  "ERROR_REASON_OUT_OF_COVERAGE": "Standort außerhalb der DWD-Radar-Abdeckung",
   "ERROR_REASON_STALE_DATA": "DWD-Daten veraltet (Uhrzeit prüfen)",
   "ERROR_REASON_INVALID": "Ungültige API-Antwort",
   "ERROR_REASON_UNKNOWN": "API vorübergehend nicht erreichbar"

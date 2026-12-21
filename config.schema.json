@@ -66,6 +66,19 @@
       "description": "If true, the radar map is always shown. If false, it only appears when precipitation is detected.",
       "default": false
     },
+    "displayMode": {
+      "type": "string",
+      "title": "Display Mode",
+      "description": "Visual mode: 'map' shows the full radar map with sparkline; 'chartOnly' renders a compact 2-hour bar chart & countdown card without map tiles or canvas GPU load.",
+      "enum": ["map", "chartOnly"],
+      "default": "map"
+    },
+    "locationLabel": {
+      "type": ["string", "null"],
+      "title": "Location Label",
+      "description": "Optional short label shown in the header (e.g. 'Home' or 'Office') to distinguish multiple radar instances.",
+      "default": null
+    },
     "timePast": {
       "type": "integer",
       "title": "Past Timeframe (min)",
@@ -112,6 +125,14 @@
       "maximum": 60000,
       "default": 2000
     },
+    "nowFrameDelay": {
+      "type": "integer",
+      "title": "NOW Frame Delay (ms)",
+      "description": "Optional extra pause in milliseconds when crossing the current NOW (0 min) frame to highlight where precipitation is right now (0 disables pause).",
+      "minimum": 0,
+      "maximum": 60000,
+      "default": 0
+    },
     "loopEndDelay": {
       "type": "integer",
       "title": "Loop End Delay (ms)",
@@ -139,9 +160,9 @@
       "default": "none"
     },
     "markerSymbol": {
-      "type": "string",
+      "type": ["string", "null"],
       "title": "Marker Symbol",
-      "description": "FontAwesome icon class name for the center location marker.",
+      "description": "FontAwesome icon class name for the center location marker (set to null or '' to hide the center marker).",
       "default": "fa-home"
     },
     "markerColor": {
@@ -188,13 +209,13 @@
     "showLegend": {
       "type": "boolean",
       "title": "Show Legend",
-      "description": "Display the precipitation intensity color scale legend (docks as a compact bar below the map when legendPosition is 'bottom').",
+      "description": "Display the precipitation intensity color scale legend (docks as a compact bar outside the map when legendPosition is 'bottom' or 'top').",
       "default": true
     },
     "legendPosition": {
       "type": "string",
       "title": "Legend Position",
-      "description": "Placement of the color scale legend ('bottom' docks compactly below the map; 'top', 'left', and 'right' render as map overlays).",
+      "description": "Placement of the color scale legend ('bottom' and 'top' dock compactly outside the map; 'left' and 'right' render as vertical map overlays).",
       "enum": ["top", "bottom", "left", "right"],
       "default": "bottom"
     },
@@ -215,6 +236,18 @@
       "title": "Show Timeline Bar",
       "description": "Display the subtle animation progress bar with a NOW marker at the top edge above the timestamp (set false to hide).",
       "default": true
+    },
+    "showAlerts": {
+      "type": "boolean",
+      "title": "Show DWD Weather Alerts",
+      "description": "Display a compact color-coded badge when an official DWD weather warning (Bright Sky /alerts) is active for your location.",
+      "default": true
+    },
+    "showSearchRadius": {
+      "type": "boolean",
+      "title": "Show Search Radius Circle",
+      "description": "Draw a subtle dashed circle on the map representing your configured rainSearchRadius in km.",
+      "default": false
     },
     "showErrorStatus": {
       "type": "boolean",

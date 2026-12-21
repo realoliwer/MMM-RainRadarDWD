@@ -17,6 +17,7 @@ const {
 const LOG_LEVELS = { NONE: 0, ERROR: 1, INFO: 2, DEBUG: 3 };
 const BRIGHTSKY_RADAR_URL = "https://api.brightsky.dev/radar";
 const BRIGHTSKY_WEATHER_URL = "https://api.brightsky.dev/weather";
+const BRIGHTSKY_ALERTS_URL = "https://api.brightsky.dev/alerts";
 const USER_AGENT = `MMM-RainRadarDWD/${MODULE_VERSION} (+https://github.com/realoliwer/MMM-RainRadarDWD)`;
 const REQUEST_TIMEOUT_MS = 15000;
 const RETRY_BASE_DELAY_MS = 30000;
@@ -36,7 +37,9 @@ const MAX_INSTANCES = 20;
 const MAX_RADAR_FRAMES = 120;
 const MAX_RADAR_RESPONSE_BYTES = 10 * 1024 * 1024;
 const MAX_WEATHER_RESPONSE_BYTES = 1 * 1024 * 1024;
+const MAX_ALERTS_RESPONSE_BYTES = 2 * 1024 * 1024;
 const VALID_PRECIP_CONDITIONS = new Set(["rain", "snow", "sleet", "hail"]);
+const ALERT_SEVERITY_RANK = { minor: 1, moderate: 2, severe: 3, extreme: 4 };
 const DEPRECATED_TEXT_KEYS = [
     "textPast", "textNow", "textForecast",
     "textRainExpected", "textSnowExpected", "textSleetExpected", "textHailExpected",
@@ -75,6 +78,7 @@ function resetInstanceCounters(state) {
     state.lastSuccessMs = 0;
     state.lastShown = false;
     state.hasCheckedOnce = false;
+    state.isOutOfCoverage = false;
 }
 
 function dedupeSortedByTimestamp(items) {
@@ -142,7 +146,13 @@ module.exports = NodeHelper.create({
     },
 
     formatInstanceTag: function(instanceId) {
-        return this.instances && this.instances.size > 1 ? `[${instanceId}] ` : "";
+        if (!this.instances || this.instances.size <= 1) return "";
+        const key = String(instanceId || "default");
+        const rawLabel = this.instances.get(key)?.config?.locationLabel;
+        const safeLabel = typeof rawLabel === "string"
+            ? rawLabel.replace(/[\r\n[\]]+/g, " ").trim().slice(0, 40)
+            : "";
+        return safeLabel ? `[${safeLabel}] ` : `[${key}] `;
     },
 
     logOutageFailure: function(state, message, errorInfo = { code: "UNKNOWN", status: null }) {
@@ -274,7 +284,7 @@ module.exports = NodeHelper.create({
     },
 
     scheduleRegularUpdates: function(state, isVisible) {
-        if (!this.isInstanceActive(state)) return;
+        if (!this.isInstanceActive(state) || state.isOutOfCoverage) return;
         const configuredInterval = parseFiniteNumber(state.config?.updateInterval, 600000, 60000, MAX_UPDATE_INTERVAL_MS);
         // When the radar is visible, cap polling at 5 minutes to stay aligned with DWD 5-min updates.
         const interval = isVisible ? Math.min(configuredInterval, VISIBLE_POLL_INTERVAL_MS) : configuredInterval;
@@ -621,6 +631,74 @@ module.exports = NodeHelper.create({
         return "rain";
     },
 
+    /**
+     * Fetches official active DWD weather warnings for the configured coordinates
+     * from Bright Sky /alerts and returns the highest-severity active alert (or null).
+     */
+    fetchActiveAlert: async function(lat, lon, nowMs, config) {
+        const params = new URLSearchParams({
+            lat: String(lat),
+            lon: String(lon)
+        });
+        const url = `${BRIGHTSKY_ALERTS_URL}?${params.toString()}`;
+        const tag = this.formatInstanceTag(config?.instanceId);
+        this.log("DEBUG", `${tag}[Alerts] Fetching active DWD alerts from ${url}`, config);
+
+        try {
+            const data = await this.fetchJsonSafe(url, MAX_ALERTS_RESPONSE_BYTES, "Alerts API");
+            const records = Array.isArray(data.alerts) ? data.alerts : [];
+            const active = [];
+
+            for (const rec of records) {
+                if (!rec || typeof rec !== "object") continue;
+                if (typeof rec.status === "string" && rec.status.toLowerCase() !== "actual") continue;
+                const expiresMs = rec.expires ? new Date(rec.expires).getTime() : NaN;
+                if (Number.isFinite(expiresMs) && expiresMs <= nowMs) continue;
+                const sevKey = typeof rec.severity === "string" ? rec.severity.toLowerCase() : "minor";
+                const rank = Object.prototype.hasOwnProperty.call(ALERT_SEVERITY_RANK, sevKey)
+                    ? ALERT_SEVERITY_RANK[sevKey]
+                    : 1;
+                const eventDe = typeof rec.event_de === "string" ? rec.event_de.trim().slice(0, 64) : "";
+                const eventEn = typeof rec.event_en === "string" ? rec.event_en.trim().slice(0, 64) : "";
+                if (!eventDe && !eventEn) continue;
+                const onsetMs = rec.onset ? new Date(rec.onset).getTime() : nowMs;
+                active.push({
+                    severity: Object.prototype.hasOwnProperty.call(ALERT_SEVERITY_RANK, sevKey) ? sevKey : "minor",
+                    rank,
+                    onsetMs: Number.isFinite(onsetMs) ? onsetMs : nowMs,
+                    eventDe: eventDe || eventEn,
+                    eventEn: eventEn || eventDe,
+                    onset: typeof rec.onset === "string" ? rec.onset : null,
+                    expires: typeof rec.expires === "string" ? rec.expires : null
+                });
+            }
+
+            if (active.length === 0) {
+                return null;
+            }
+
+            active.sort((a, b) => (b.rank - a.rank) || (a.onsetMs - b.onsetMs));
+            const top = active[0];
+            this.log(
+                "DEBUG",
+                `${tag}[Alerts] Active DWD alert: ${top.eventDe} (severity=${top.severity}, total=${active.length})`,
+                config
+            );
+            return {
+                severity: top.severity,
+                eventDe: top.eventDe,
+                eventEn: top.eventEn,
+                onset: top.onset,
+                expires: top.expires,
+                count: active.length
+            };
+        } catch (error) {
+            const level = typeof error?.message === "string" && error.message.includes("status 404") ? "DEBUG" : "INFO";
+            this.log(level, `${tag}[Alerts] DWD alert lookup failed (${error.message}).`, config);
+            return null;
+        }
+    },
+
     getCenterIndices: function(rows, cols, latlonPosition) {
         const fallbackRow = Math.floor(rows / 2);
         const fallbackCol = Math.floor(cols / 2);
@@ -666,9 +744,10 @@ module.exports = NodeHelper.create({
     analyzeRadarFrames: function(radarData, nowMs, showIfRainWithin, minPrecipitation, rainSearchRadius = 0) {
         const { frames, rows, cols, latlonPosition } = radarData;
         const thresholdMmH = Math.max(0, Number(minPrecipitation) || 0);
+        const baseNowMs = Math.floor(nowMs / (RADAR_SLOT_MINUTES * 60000)) * (RADAR_SLOT_MINUTES * 60000);
         const triggerLimitMs = nowMs + showIfRainWithin * 60000;
         const activeStartMs = nowMs - RADAR_SLOT_MINUTES * 60000;
-        const sparklineEndMs = nowMs + SPARKLINE_HORIZON_MINUTES * 60000;
+        const sparklineEndMs = baseNowMs + SPARKLINE_HORIZON_MINUTES * 60000;
         const center = this.getCenterIndices(rows, cols, latlonPosition);
         const centerIndex = center.row * cols + center.col;
 
@@ -701,9 +780,9 @@ module.exports = NodeHelper.create({
             .filter(slot => Number.isFinite(slot.timestampMs) && slot.timestampMs > activeStartMs));
 
         const rainTimeline = slots
-            .filter(slot => slot.timestampMs <= sparklineEndMs)
+            .filter(slot => slot.timestampMs >= baseNowMs && slot.timestampMs <= sparklineEndMs)
             .map(slot => ({
-                mins: Math.max(0, slot.minsFromNow),
+                mins: Math.round((slot.timestampMs - baseNowMs) / 60000),
                 rateMmH: slot.centerRateMmH
             }));
 
@@ -901,6 +980,30 @@ module.exports = NodeHelper.create({
             return;
         }
 
+        const dwdPx = lonLatToDwdPixel(parsedLon, parsedLat);
+        const isInsideDwdGrid = Number.isFinite(dwdPx.row) && Number.isFinite(dwdPx.col)
+            && dwdPx.row >= 0 && dwdPx.row <= DWD_GRID_MAX_ROW
+            && dwdPx.col >= 0 && dwdPx.col <= DWD_GRID_MAX_COL;
+        if (!isInsideDwdGrid) {
+            state.isOutOfCoverage = true;
+            state.lastShown = false;
+            this.clearInstanceTimers(state);
+            this.log(
+                "ERROR",
+                `${this.formatInstanceTag(state.instanceId)}Configured coordinates (lat=${parsedLat}, lon=${parsedLon}) are outside DWD radar coverage. Stopping polling for this instance.`,
+                config
+            );
+            this.sendSocketNotification("RADAR_ERROR", {
+                instanceId: state.instanceId,
+                code: "OUT_OF_COVERAGE",
+                status: null,
+                consecutiveFailures: 1,
+                isStale: true
+            });
+            state.isCheckingWeather = false;
+            return;
+        }
+
         try {
             const tag = this.formatInstanceTag(state.instanceId);
             this.log("DEBUG", `${tag}--- RADAR WEATHER CHECK STARTED ---`, config);
@@ -911,7 +1014,8 @@ module.exports = NodeHelper.create({
             const clampedPast = parseFiniteNumber(timePast, 60, 0, 120);
             const clampedFuture = parseFiniteNumber(timeFuture, 120, 0, 120);
             const clampedSearchRadius = parseFiniteNumber(rainSearchRadius, 0, 0, MAX_SEARCH_RADIUS_KM);
-            const viewportQuery = this.computeViewportQuery(config);
+            const isChartOnly = String(config.displayMode || "map").toLowerCase() === "chartonly";
+            const viewportQuery = isChartOnly ? null : this.computeViewportQuery(config);
             const detectDistanceMeters = Math.round(clampedSearchRadius * 1000);
             const forecastHorizon = Math.max(clampedShowWithin, SPARKLINE_HORIZON_MINUTES, clampedFuture);
             const fullStartMs = Math.min(baseNowMs - clampedPast * 60000, nowMs - RADAR_SLOT_MINUTES * 60000);
@@ -928,7 +1032,7 @@ module.exports = NodeHelper.create({
             let executedQuery = viewportQuery;
             let usedProbeOnly = false;
 
-            if (alwaysVisible || state.lastShown) {
+            if (!isChartOnly && (alwaysVisible || state.lastShown)) {
                 ({ data: radarData, analysis } = await fetchFull());
             } else {
                 const startIso = new Date(nowMs - RADAR_SLOT_MINUTES * 60000).toISOString();
@@ -939,7 +1043,7 @@ module.exports = NodeHelper.create({
                     return;
                 }
                 analysis = this.analyzeRadarFrames(probeData, nowMs, clampedShowWithin, minPrecipitation, clampedSearchRadius);
-                if (analysis.hasPrecipitation) {
+                if (!isChartOnly && analysis.hasPrecipitation) {
                     ({ data: radarData, analysis } = await fetchFull());
                 } else {
                     radarData = probeData;
@@ -962,20 +1066,25 @@ module.exports = NodeHelper.create({
                 return;
             }
 
-            let precipType = null;
-            if (analysis.hasPrecipitation) {
-                precipType = await this.fetchPrecipitationType(parsedLat, parsedLon, analysis.rainSummary.firstTimestampMs, config);
-                if (!isCurrentRun()) {
-                    return;
-                }
+            const shouldShow = alwaysVisible || analysis.hasPrecipitation;
+            const wantsAlerts = shouldShow && config.showAlerts !== false;
+            const [precipType, activeAlert] = await Promise.all([
+                analysis.hasPrecipitation
+                    ? this.fetchPrecipitationType(parsedLat, parsedLon, analysis.rainSummary.firstTimestampMs, config)
+                    : Promise.resolve(null),
+                wantsAlerts
+                    ? this.fetchActiveAlert(parsedLat, parsedLon, nowMs, config)
+                    : Promise.resolve(null)
+            ]);
+            if (!isCurrentRun()) {
+                return;
             }
 
-            const shouldShow = alwaysVisible || analysis.hasPrecipitation;
-            const radarGrid = shouldShow
+            const radarGrid = (shouldShow && !isChartOnly)
                 ? this.buildRadarGridPayload(radarData, nowMs, clampedPast, clampedFuture)
                 : null;
 
-            if (shouldShow && (!radarGrid || !isValidDwdBbox(radarGrid.bbox))) {
+            if (shouldShow && !isChartOnly && (!radarGrid || !isValidDwdBbox(radarGrid.bbox))) {
                 this.logOutageFailure(
                     state,
                     "Bright Sky radar response did not include a valid DWD bounding box.",
@@ -985,7 +1094,7 @@ module.exports = NodeHelper.create({
                 return;
             }
 
-            if (analysis.rainTimeline.length === 0 || (shouldShow && radarGrid.frames.length === 0)) {
+            if (analysis.rainTimeline.length === 0 || (shouldShow && !isChartOnly && radarGrid.frames.length === 0)) {
                 this.logOutageFailure(
                     state,
                     "No radar frames matched the active time window (check system clock or DWD data freshness).",
@@ -1014,9 +1123,14 @@ module.exports = NodeHelper.create({
             const gridDesc = radarGrid
                 ? `${radarGrid.rows}x${radarGrid.cols} (scale=${radarGrid.scale}, frames=${radarGrid.frames.length})`
                 : `${usedProbeOnly ? "probe" : "full"}(${radarData.rows}x${radarData.cols}, frames=${radarData.frames.length})`;
+            const tl = analysis.rainTimeline;
+            const tlWet = tl.filter(p => p.rateMmH > 0).length;
+            const sparklineDesc = tl.length > 0
+                ? `${tl.length}(${tl[0].mins}..${tl[tl.length - 1].mins}m, wet=${tlWet})`
+                : "0";
             this.log(
                 "DEBUG",
-                `${tag}Analysis: centerPeak=${analysis.stats.centerPeakMmH} mm/h, areaPeak(${clampedSearchRadius}km)=${analysis.stats.areaPeakMmH} mm/h, threshold=${thresholdMmH} mm/h | query=${queryDesc}, grid=${gridDesc}`,
+                `${tag}Analysis: centerPeak=${analysis.stats.centerPeakMmH} mm/h, areaPeak(${clampedSearchRadius}km)=${analysis.stats.areaPeakMmH} mm/h, threshold=${thresholdMmH} mm/h | query=${queryDesc}, grid=${gridDesc}, sparkline=${sparklineDesc}`,
                 config
             );
 
@@ -1055,6 +1169,7 @@ module.exports = NodeHelper.create({
                 instanceId: state.instanceId,
                 show: shouldShow,
                 precipType,
+                activeAlert,
                 rainSummary: analysis.rainSummary,
                 rainTimeline: analysis.rainTimeline,
                 radarGrid

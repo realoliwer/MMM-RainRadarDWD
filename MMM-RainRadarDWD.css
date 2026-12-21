@@ -11,6 +11,10 @@
     contain: layout style paint;
 }
 
+.rainradar-wrapper.rainradar-container {
+    container-type: inline-size;
+}
+
 /* Automatic horizontal alignment across all MagicMirror² regions */
 .region.center .rainradar-wrapper,
 .region.upper.third .rainradar-wrapper,
@@ -72,6 +76,19 @@
     contain: strict;
 }
 
+/* Subtle dashed circle visualizing rainSearchRadius on the map */
+.rainradar-search-radius {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    border: 1px dashed rgba(0, 229, 255, 0.55);
+    border-radius: 50%;
+    box-sizing: border-box;
+    z-index: 8;
+    pointer-events: none;
+}
+
 /* Time & countdown display overlay */
 .rainradar-time {
     position: absolute;
@@ -93,6 +110,11 @@
     top: 8px;
 }
 
+.rainradar-location-label {
+    font-weight: bold;
+    color: #e0e0e0;
+}
+
 .rainradar-tag {
     font-weight: bold;
     margin-right: 5px;
@@ -103,6 +125,47 @@
     color: #00e5ff;
     margin-top: 2px;
     font-weight: bold;
+}
+
+/* Compact official DWD weather warning badge */
+.rainradar-alert-badge {
+    display: inline-block;
+    align-self: flex-start;
+    margin-top: 3px;
+    padding: 1px 6px;
+    border-radius: 3px;
+    font-size: 11px;
+    font-weight: bold;
+    line-height: 1.3;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    box-sizing: border-box;
+}
+
+.alert-severity-minor {
+    background: rgba(255, 235, 59, 0.22);
+    border: 1px solid rgba(255, 235, 59, 0.7);
+    color: #ffee58;
+}
+
+.alert-severity-moderate {
+    background: rgba(255, 152, 0, 0.25);
+    border: 1px solid rgba(255, 152, 0, 0.75);
+    color: #ffb74d;
+}
+
+.alert-severity-severe {
+    background: rgba(244, 67, 54, 0.28);
+    border: 1px solid rgba(244, 67, 54, 0.85);
+    color: #ff6b6b;
+}
+
+.alert-severity-extreme {
+    background: rgba(213, 0, 249, 0.28);
+    border: 1px solid rgba(213, 0, 249, 0.85);
+    color: #ea80fc;
 }
 
 /* DWD + OpenStreetMap attribution overlay */
@@ -151,69 +214,57 @@
     box-sizing: border-box;
 }
 
-/* Configuration for Horizontal placement (Top overlay) */
-.legend-horizontal {
-    flex-direction: column;
-    width: 70%;
-    left: 50%;
-    transform: translateX(-50%);
+/* Docked single-row top legend bar outside the map (legendPosition: "top") */
+.rainradar-header-legend {
+    flex-shrink: 0;
+    background: #000;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    padding: 5px 8px;
+    box-sizing: border-box;
+    contain: layout style paint;
 }
 
-.legend-horizontal .legend-bar {
-    height: 12px;
-    width: 100%;
-    background: linear-gradient(to right, #00e5ff, #00ff55, #ffee00, #ff8800, #ff1744, #ff00ff);
-    border-radius: 3px;
-    box-shadow: inset 0 0 3px rgba(0, 0, 0, 0.5);
-}
-
-.legend-horizontal .legend-labels {
-    display: flex;
-    justify-content: space-between;
-    margin-top: 4px;
-    font-weight: bold;
-}
-
-/* Configuration for Vertical placement (Left/Right overlay) */
+/* Configuration for Vertical placement (Left/Right overlay: stacked Heavy / Bar / Light) */
 .legend-vertical {
-    flex-direction: row;
-    height: 70%;
-    top: 50%;
-    transform: translateY(-50%);
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    bottom: 18px;
+    padding: 4px 5px;
+    height: min(60%, calc(100% - 82px));
+    min-height: 60px;
+}
+
+.rainradar-wrapper.has-countdown .legend-vertical,
+.rainradar-wrapper.has-alert .legend-vertical,
+.rainradar-wrapper.has-error .legend-vertical {
+    height: min(56%, calc(100% - 98px));
+}
+
+.rainradar-wrapper.has-countdown.has-alert .legend-vertical,
+.rainradar-wrapper.has-countdown.has-error .legend-vertical {
+    height: min(52%, calc(100% - 112px));
 }
 
 .legend-vertical .legend-bar {
-    width: 12px;
-    height: 100%;
+    width: 10px;
+    flex: 1;
+    min-height: 24px;
     background: linear-gradient(to top, #00e5ff, #00ff55, #ffee00, #ff8800, #ff1744, #ff00ff);
     border-radius: 3px;
     box-shadow: inset 0 0 3px rgba(0, 0, 0, 0.5);
 }
 
-.legend-vertical .legend-labels {
-    display: flex;
-    flex-direction: column-reverse;
-    justify-content: space-between;
-    margin-left: 6px;
+.legend-vertical-label {
+    font-size: 10px;
     font-weight: bold;
+    line-height: 1;
+    white-space: nowrap;
 }
 
-/* Legend Anchoring (when rendered as map overlay: top, left, right) */
-.legend-pos-top { top: 44px; }
-.legend-pos-left { left: 10px; }
-.legend-pos-right { right: 10px; }
-
-.rainradar-wrapper.has-countdown .legend-pos-top {
-    top: 58px;
-}
-
-.rainradar-wrapper.has-error .legend-pos-top {
-    top: 62px;
-}
-
-.rainradar-wrapper.has-countdown.has-error .legend-pos-top {
-    top: 76px;
-}
+/* Legend Anchoring (when rendered as vertical map overlay: left, right) */
+.legend-pos-left { left: 8px; }
+.legend-pos-right { right: 8px; }
 
 /* --- Docked Outside Footer (Sparkline + Compact Bottom Legend) --- */
 .rainradar-footer {
@@ -225,6 +276,7 @@
     flex-direction: column;
     gap: 5px;
     box-sizing: border-box;
+    contain: layout style paint;
 }
 
 /* Compact single-row legend when docked inside the footer */
@@ -276,12 +328,65 @@
     flex: 1;
     min-width: 2px;
     border-radius: 2px 2px 0 0;
-    transition: height 0.3s ease;
+    opacity: 0.82;
 }
 
 .sparkline-bar-dry {
     height: 2px;
+    opacity: 1;
     background-color: rgba(255, 255, 255, 0.16);
+}
+
+/* Crisp low-GPU highlight on active wet bars (dry bars always stay flat at 2px) */
+.sparkline-bar-active {
+    opacity: 1;
+    outline: 1px solid rgba(255, 255, 255, 0.8);
+}
+
+/* Underline cursor track beneath the sparkline baseline synchronized with animation */
+.sparkline-cursor-track {
+    display: flex;
+    gap: 2px;
+    margin-top: 2px;
+    height: 3px;
+    width: 100%;
+}
+
+.sparkline-cursor-cell {
+    flex: 1;
+    min-width: 2px;
+    border-radius: 2px;
+    background-color: transparent;
+}
+
+.sparkline-cursor-active {
+    background-color: #00ff55;
+}
+
+.sparkline-cursor-active.sparkline-cursor-now {
+    background-color: #ffff00;
+}
+
+/* Compact single-row dry summary replacing empty bars when 2h forecast is dry */
+.sparkline-dry-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11px;
+    font-family: Arial, sans-serif;
+    line-height: 1.25;
+    padding: 1px 0;
+}
+
+.sparkline-dry-text {
+    color: #b0b0b0;
+}
+
+.sparkline-dry-horizon {
+    font-size: 10px;
+    color: #777;
+    white-space: nowrap;
 }
 
 .sparkline-axis {
@@ -400,4 +505,250 @@
 
 .rainradar-wrapper.rainradar-light .rainradar-error-reason {
     color: #555;
+}
+
+.rainradar-wrapper.rainradar-light .rainradar-search-radius {
+    border-color: rgba(0, 120, 215, 0.65);
+}
+
+/* High-contrast precipitation color scale for bright / dashboard maps (darkMode: false) */
+.rainradar-wrapper.rainradar-light .rainradar-custom-legend.legend-docked .legend-bar {
+    background: linear-gradient(to right, #0077ff, #00b844, #e6b800, #f06400, #d50032, #a300c4);
+}
+
+.rainradar-wrapper.rainradar-light .legend-vertical .legend-bar {
+    background: linear-gradient(to top, #0077ff, #00b844, #e6b800, #f06400, #d50032, #a300c4);
+}
+
+/* --- Compact Chart-Only Mode (displayMode: "chartOnly") --- */
+.rainradar-wrapper.rainradar-chart-only {
+    height: auto;
+}
+
+.rainradar-chart-card {
+    background: rgba(15, 15, 15, 0.9);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 10px;
+    padding: 8px 10px 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    box-sizing: border-box;
+    font-family: Arial, sans-serif;
+}
+
+.rainradar-chart-header {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.rainradar-chart-title-row {
+    font-size: 13px;
+    line-height: 1.25;
+}
+
+.rainradar-chart-dry {
+    font-size: 12px;
+    color: #aaa;
+    font-weight: bold;
+}
+
+.rainradar-chart-attribution {
+    font-size: 9px;
+    color: #666;
+    text-align: right;
+    line-height: 1;
+}
+
+.rainradar-wrapper.rainradar-light .rainradar-chart-card {
+    background: rgba(255, 255, 255, 0.94);
+    border-color: rgba(0, 0, 0, 0.12);
+    color: #222;
+}
+
+.rainradar-wrapper.rainradar-light .rainradar-chart-card .rainradar-location-label {
+    color: #222;
+}
+
+.rainradar-wrapper.rainradar-light .rainradar-chart-card .rainradar-countdown {
+    color: #0077aa;
+}
+
+.rainradar-wrapper.rainradar-light .rainradar-chart-card .alert-severity-minor {
+    background: rgba(245, 196, 0, 0.18);
+    border-color: rgba(180, 134, 0, 0.7);
+    color: #7a5900;
+}
+
+.rainradar-wrapper.rainradar-light .rainradar-chart-card .alert-severity-moderate {
+    background: rgba(230, 126, 0, 0.16);
+    border-color: rgba(204, 102, 0, 0.75);
+    color: #9a4700;
+}
+
+.rainradar-wrapper.rainradar-light .rainradar-chart-card .alert-severity-severe {
+    background: rgba(211, 47, 47, 0.14);
+    border-color: rgba(198, 40, 40, 0.75);
+    color: #b71c1c;
+}
+
+.rainradar-wrapper.rainradar-light .rainradar-chart-card .alert-severity-extreme {
+    background: rgba(156, 39, 176, 0.14);
+    border-color: rgba(142, 36, 170, 0.75);
+    color: #6a1b9a;
+}
+
+.rainradar-wrapper.rainradar-light .rainradar-chart-card .sparkline-bar-dry {
+    background-color: rgba(0, 0, 0, 0.14);
+}
+
+.rainradar-wrapper.rainradar-light .rainradar-chart-card .sparkline-dry-text {
+    color: #444;
+}
+
+.rainradar-wrapper.rainradar-light .rainradar-chart-card .sparkline-dry-horizon {
+    color: #666;
+}
+
+.rainradar-wrapper.rainradar-light .rainradar-chart-card .sparkline-axis,
+.rainradar-wrapper.rainradar-light .rainradar-chart-card .legend-docked-label {
+    color: #555;
+}
+
+/* --- Automatic Responsive Compact Scaling for Small Displays / Sidebars --- */
+@container (max-width: 279px) {
+    .rainradar-time {
+        font-size: 11.5px;
+        line-height: 1.2;
+        padding: 3px 6px;
+    }
+
+    .rainradar-countdown {
+        font-size: 10.5px;
+    }
+
+    .rainradar-alert-badge {
+        font-size: 10px;
+        padding: 1px 5px;
+    }
+
+    .rainradar-marker {
+        font-size: 19px;
+    }
+
+    .rainradar-attribution {
+        font-size: 8px;
+    }
+
+    .rainradar-header-legend {
+        padding: 4px 6px;
+    }
+
+    .rainradar-footer {
+        padding: 4px 6px;
+        gap: 3px;
+    }
+
+    .sparkline-bars {
+        height: 16px;
+    }
+
+    .sparkline-axis {
+        font-size: 8.5px;
+    }
+
+    .sparkline-dry-summary {
+        font-size: 10px;
+    }
+
+    .sparkline-dry-horizon {
+        font-size: 9px;
+    }
+
+    .legend-docked-label {
+        font-size: 9px;
+    }
+
+    .legend-vertical {
+        padding: 3px 4px;
+        gap: 2px;
+        height: min(58%, calc(100% - 70px));
+    }
+
+    .legend-vertical-label {
+        font-size: 9px;
+    }
+
+    .rainradar-wrapper.has-countdown .legend-vertical,
+    .rainradar-wrapper.has-alert .legend-vertical,
+    .rainradar-wrapper.has-error .legend-vertical {
+        height: min(55%, calc(100% - 86px));
+    }
+
+    .legend-vertical .legend-bar {
+        width: 8px;
+    }
+
+    .rainradar-chart-card {
+        padding: 6px 8px 5px;
+        gap: 4px;
+    }
+
+    .rainradar-chart-title-row {
+        font-size: 11.5px;
+    }
+
+    .rainradar-chart-dry {
+        font-size: 11px;
+    }
+
+    .rainradar-error-box {
+        padding: 6px 8px;
+    }
+
+    .rainradar-error-header {
+        font-size: 11.5px;
+    }
+
+    .rainradar-error-reason {
+        font-size: 10px;
+    }
+}
+
+@container (max-width: 219px) {
+    .rainradar-time {
+        font-size: 10px;
+        padding: 2px 5px;
+    }
+
+    .rainradar-countdown {
+        font-size: 9.5px;
+    }
+
+    .rainradar-alert-badge {
+        font-size: 9px;
+        padding: 1px 4px;
+    }
+
+    .rainradar-marker {
+        font-size: 15px;
+    }
+
+    .sparkline-bars {
+        height: 14px;
+    }
+
+    .legend-vertical {
+        padding: 3px;
+        height: min(52%, calc(100% - 64px));
+    }
+
+    .legend-vertical-label {
+        font-size: 8px;
+    }
+
+    .legend-vertical .legend-bar {
+        width: 7px;
+    }
 }

@@ -346,6 +346,9 @@ describe("node_helper.js", () => {
                     })
                 };
             }
+            if (url.includes("/alerts")) {
+                return { ok: true, json: async () => ({ alerts: [] }) };
+            }
             return {
                 ok: true,
                 json: async () => ({
@@ -361,7 +364,9 @@ describe("node_helper.js", () => {
 
         await helper.checkWeather("inst_1");
 
-        assert.equal(urls.length, 3);
+        assert.equal(urls.length, 4);
+        assert.equal(urls.filter(u => u.includes("/weather")).length, 1);
+        assert.equal(urls.filter(u => u.includes("/alerts")).length, 1);
         const p = notifications[0].payload;
         assert.equal(p.show, true);
         assert.equal(p.precipType, "snow");
@@ -903,5 +908,142 @@ describe("node_helper.js", () => {
             global.setInterval = origSetInterval;
             global.clearInterval = origClearInterval;
         }
+    });
+
+    it("fetches highest-severity active DWD alert via /alerts and skips full viewport grid in chartOnly mode", async () => {
+        const nowMs = Date.now();
+        const urls = [];
+
+        global.fetch = async (url) => {
+            urls.push(url);
+            if (url.includes("/radar")) {
+                return {
+                    ok: true,
+                    json: async () => ({
+                        bbox: [303, 542, 305, 544],
+                        latlon_position: { x: 1.0, y: 1.0 },
+                        radar: [makeSlot(nowMs, 0, 10), makeSlot(nowMs, 5, 12), makeSlot(nowMs, 10, 0)]
+                    })
+                };
+            }
+            if (url.includes("/alerts")) {
+                return {
+                    ok: true,
+                    json: async () => ({
+                        alerts: [
+                            { status: "test", severity: "extreme", event_de: "TEST", event_en: "test", expires: new Date(nowMs + 3600000).toISOString() },
+                            { status: "actual", severity: "severe", event_de: "ABGELAUFEN", event_en: "expired", expires: new Date(nowMs - 60000).toISOString() },
+                            { status: "actual", severity: "minor", event_de: "WINDBÖEN", event_en: "wind gusts", onset: new Date(nowMs).toISOString(), expires: new Date(nowMs + 3600000).toISOString() },
+                            { status: "actual", severity: "severe", event_de: "STARKREGEN", event_en: "heavy rain", onset: new Date(nowMs + 300000).toISOString(), expires: new Date(nowMs + 7200000).toISOString() }
+                        ]
+                    })
+                };
+            }
+            return {
+                ok: true,
+                json: async () => ({
+                    weather: [{ timestamp: new Date(nowMs).toISOString(), condition: "rain" }]
+                })
+            };
+        };
+
+        configureInstance({
+            lat: 53.5511, lon: 9.9937, displayMode: "chartOnly", showAlerts: true,
+            showIfRainWithin: 120, alwaysVisible: false, rainSearchRadius: 5, minPrecipitation: 0.1, logLevel: "NONE"
+        });
+
+        await helper.checkWeather("inst_1");
+
+        // chartOnly only runs 1 lightweight probe /radar call (never full 56km viewport), plus /weather and /alerts
+        assert.equal(urls.filter(u => u.includes("/radar")).length, 1);
+        assert.ok(urls.find(u => u.includes("/radar")).includes("distance=5000"));
+        assert.equal(urls.filter(u => u.includes("/alerts")).length, 1);
+
+        const p = notifications[0].payload;
+        assert.equal(p.show, true);
+        assert.equal(p.radarGrid, null);
+        assert.equal(p.activeAlert.severity, "severe");
+        assert.equal(p.activeAlert.eventDe, "STARKREGEN");
+        assert.equal(p.activeAlert.eventEn, "heavy rain");
+        assert.equal(p.activeAlert.count, 2);
+
+        // showAlerts: false skips /alerts lookup completely
+        urls.length = 0;
+        notifications.length = 0;
+        configureInstance({
+            lat: 53.5511, lon: 9.9937, displayMode: "chartOnly", showAlerts: false,
+            showIfRainWithin: 120, alwaysVisible: false, rainSearchRadius: 5, minPrecipitation: 0.1, logLevel: "NONE"
+        }, "inst_no_alerts");
+        await helper.checkWeather("inst_no_alerts");
+        assert.equal(urls.filter(u => u.includes("/alerts")).length, 0);
+        assert.equal(notifications[0].payload.activeAlert, null);
+    });
+
+    it("detects out-of-coverage coordinates immediately, emits OUT_OF_COVERAGE without API requests, and stops polling", async () => {
+        let fetchCount = 0;
+        global.fetch = async () => {
+            fetchCount++;
+            throw new Error("Should not call Bright Sky for out-of-coverage coordinates");
+        };
+
+        helper.socketNotificationReceived("CONFIG", {
+            instanceId: "inst_nyc",
+            lat: 40.7128,
+            lon: -74.0060,
+            alwaysVisible: false,
+            logLevel: "ERROR"
+        });
+
+        assert.equal(fetchCount, 0, "Must not send any HTTP request for out-of-coverage coordinates");
+        const nycState = helper.instances.get("inst_nyc");
+        assert.equal(nycState.isOutOfCoverage, true);
+        assert.equal(nycState.updateTimer, null, "Must not start regular polling timer when out of coverage");
+        assert.equal(nycState.retryTimer, null, "Must not schedule retries when out of coverage");
+
+        const errNotif = notifications.find(n => n.notification === "RADAR_ERROR" && n.payload.instanceId === "inst_nyc");
+        assert.ok(errNotif, "Must immediately send RADAR_ERROR for out-of-coverage coordinates");
+        assert.equal(errNotif.payload.code, "OUT_OF_COVERAGE");
+        assert.equal(errNotif.payload.isStale, true);
+        assert.ok(logs.some(([lvl, msg]) => lvl === "ERROR" && msg.includes("outside DWD radar coverage")));
+    });
+
+    it("aligns rainTimeline slot minutes to baseNowMs (5-min slot boundary) so sparkline cursor never skips bar #2", () => {
+        // 10:59:03 UTC -> baseNowMs is 10:55:00 UTC (4 minutes after the 5-min slot boundary)
+        const baseSlotMs = Date.UTC(2026, 11, 20, 10, 55, 0);
+        const nowMs = baseSlotMs + 4 * 60000 + 3000;
+        const radarData = {
+            bbox: [303, 542, 305, 544],
+            rows: 3,
+            cols: 3,
+            latlonPosition: { x: 1, y: 1 },
+            frames: [0, 5, 10, 15].map(offsetMin => {
+                const values = new Uint16Array(9);
+                values[4] = 5; // 0.6 mm/h
+                return {
+                    timestamp: new Date(baseSlotMs + offsetMin * 60000).toISOString(),
+                    values
+                };
+            })
+        };
+
+        const analysis = helper.analyzeRadarFrames(radarData, nowMs, 120, 0.1, 0);
+        const grid = helper.buildRadarGridPayload(radarData, nowMs, 0, 120);
+
+        assert.deepEqual(
+            analysis.rainTimeline.map(p => p.mins),
+            [0, 5, 10, 15],
+            "rainTimeline must align to 5-minute baseNowMs boundaries (0, 5, 10, 15)"
+        );
+        assert.deepEqual(
+            analysis.rainTimeline.map(p => p.mins),
+            grid.frames.map(f => f.mins),
+            "rainTimeline minutes must match radarGrid frame minutes 1:1"
+        );
+
+        // Multi-instance log tag prefers sanitized locationLabel over raw instanceId
+        configureInstance({ lat: 53.5511, lon: 9.9937, locationLabel: "Home\n[1]", logLevel: "NONE" }, "inst_a");
+        configureInstance({ lat: 48.1351, lon: 11.5820, logLevel: "NONE" }, "inst_b");
+        assert.equal(helper.formatInstanceTag("inst_a"), "[Home 1] ");
+        assert.equal(helper.formatInstanceTag("inst_b"), "[inst_b] ");
     });
 });
