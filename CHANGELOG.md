@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file.
 
 
-## [2.1.0] - 2026-12-20
+## [2.1.0] - 2026-12-21
 ### Added
 - Added a live synchronized underline cursor beneath the 2-hour precipitation sparkline (yellow at `NOW`, green for forecast frames, plus subtle low-GPU highlight on active wet bars while keeping dry bars flat at 2px).
 - Added an official DWD weather warning badge (`showAlerts: true`) via Bright Sky `/alerts` with color-coded severity levels (`minor`, `moderate`, `severe`, `extreme`) and German/English labels (including high-contrast light-mode colors for `chartOnly`).
